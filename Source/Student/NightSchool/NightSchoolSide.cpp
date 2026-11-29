@@ -144,7 +144,7 @@ void ANightSchoolDirector::BuildSideMap()
 	SpawnProp(ENightPropId::StudyB, W(3250.f, 350.f, 110.f), FVector(16.f, 12.f, 3.f), Paper, FText::FromString(TEXT("读车棚的旧锁")), FVector::ZeroVector, 180.f, TEXT("旧锁"));
 	SpawnProp(ENightPropId::StudyC, Reading(3100.f, 1200.f, 110.f), FVector(16.f, 12.f, 3.f), Paper, FText::FromString(TEXT("读退休前的值班表")), FVector::ZeroVector, -90.f, FString());
 	SpawnProp(ENightPropId::StudyD, W(-600.f, 1250.f, 110.f), FVector(16.f, 12.f, 3.f), Paper, FText::FromString(TEXT("读宿管留下的字")), FVector::ZeroVector, 0.f, TEXT("宿管"));
-	SpawnProp(ENightPropId::StudyBench, Reading(3300.f, 1480.f, 96.f), FVector(22.f, 14.f, 8.f), DarkWood, FText::FromString(TEXT("把四页放上桌子")), FVector::ZeroVector, -90.f, FString());
+	SpawnProp(ENightPropId::StudyBench, Reading(3370.f, 1390.f, 96.f), FVector(22.f, 14.f, 8.f), DarkWood, FText::FromString(TEXT("把四页放上桌子")), FVector::ZeroVector, -90.f, FString());
 	SpawnProp(ENightPropId::ToolCabinet, W(-900.f, -2300.f, 110.f), FVector(16.f, 12.f, 18.f), FLinearColor(0.2f, 0.32f, 0.18f), FText::FromString(TEXT("打开工具柜")), FVector::ZeroVector, 0.f, TEXT("电池"));
 
 	AddLantern(-150.f, -2000.f, 230.f, 6.f, false);

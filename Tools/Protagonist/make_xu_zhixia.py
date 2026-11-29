@@ -9,17 +9,18 @@ from pathlib import Path
 
 
 FABRICS = {
-    'NS_UniformNavy': ((.044, .083, .127), .86),
-    'NS_UniformPiping': ((.21, .27, .28), .84),
-    'NS_UniformRibbing': ((.025, .046, .069), .9),
-    'NS_UniformTrousers': ((.052, .059, .070), .89),
+    'NS_UniformNavy': ((.028, .050, .079), .86),
+    'NS_UniformShoulder': ((.143, .209, .258), .84),
+    'NS_UniformPiping': ((.066, .095, .109), .86),
+    'NS_UniformRibbing': ((.021, .035, .055), .9),
+    'NS_UniformTrousers': ((.025, .035, .052), .89),
     'NS_UniformShoes': ((.035, .041, .043), .76),
     'NS_UniformSoles': ((.13, .14, .13), .93),
-    'NS_UniformBag': ((.095, .12, .098), .9),
-    'NS_UniformWebbing': ((.049, .063, .051), .91),
-    'NS_UniformPatch': ((.22, .14, .092), .83),
+    'NS_UniformBag': ((.085, .096, .095), .9),
+    'NS_UniformWebbing': ((.045, .054, .055), .91),
+    'NS_UniformZip': ((.105, .116, .112), .63),
     'NS_UniformSkin': ((.40, .269, .205), .73),
-    'NS_UniformHair': ((.025, .022, .022), .65),
+    'NS_UniformHair': ((.018, .017, .016), .69),
     'NS_UniformFrames': ((.012, .017, .021), .5),
     'NS_UniformBook': ((.16, .049, .033), .85),
 }
@@ -45,12 +46,14 @@ def normalized(p):
     return tuple(value / length for value in p)
 
 
-def loft(fabric, rings, joints, sides=18, roundness=1):
+def loft(fabric, rings, joints, sides=18, roundness=1, shape=None, panel=None):
     positions, triangles, influences, uvs = [], [], [], []
     for row, ((x, y, z, rx, ry), weights) in enumerate(zip(rings, joints, strict=True)):
         for i in range(sides):
-            c, s = cos(tau * i / sides), sin(tau * i / sides)
-            positions.append((x + rx * copysign(abs(c)**roundness, c), y + ry * copysign(abs(s)**roundness, s), z))
+            angle = tau * i / sides
+            c, s = cos(angle), sin(angle)
+            point = (x + rx * copysign(abs(c)**roundness, c), y + ry * copysign(abs(s)**roundness, s), z)
+            positions.append(shape(point, angle, row / (len(rings) - 1)) if shape else point)
             influences.append(weights)
             uvs.append((i / sides, row / (len(rings) - 1)))
     for row in range(len(rings) - 1):
@@ -75,39 +78,137 @@ def loft(fabric, rings, joints, sides=18, roundness=1):
         for vertex in (a, b, c):
             for i, value in enumerate(n):
                 normals[vertex][i] += value
-    GEOMETRY[f'NS_Uniform{fabric}'].append((positions, [normalized(v) for v in normals], triangles, influences, uvs))
+    normals = [normalized(v) for v in normals]
+    by_material = defaultdict(list)
+    for triangle in triangles:
+        center = tuple(sum(positions[i][axis] for i in triangle) / 3 for axis in range(3))
+        by_material[panel(center) if panel else fabric].append(triangle)
+    for material, faces in by_material.items():
+        GEOMETRY[f'NS_Uniform{material}'].append((positions, normals, faces, influences, uvs))
 
 
-def rigid(fabric, joint, rings, sides=18, roundness=1):
-    loft(fabric, rings, [((joint, 1.),)] * len(rings), sides, roundness)
+def rigid(fabric, joint, rings, sides=18, roundness=1, shape=None):
+    loft(fabric, rings, [((joint, 1.),)] * len(rings), sides, roundness, shape=shape)
+
+
+def edge(fabric, joint, points, depth, width):
+    """A small sewn edge or strap following a path in the bag's rear plane."""
+    vertices, normals, indices, uvs = [], [], [], []
+    sides = 8
+    for row, (x, y, z) in enumerate(points):
+        start = points[max(row - 1, 0)]
+        finish = points[min(row + 1, len(points) - 1)]
+        _, dy, dz = normalized((0, finish[1] - start[1], finish[2] - start[2]))
+        for i in range(sides):
+            angle = tau * i / sides
+            c, s = cos(angle), sin(angle)
+            vertices.append((x + c * depth, y + dz * s * width, z - dy * s * width))
+            normals.append((c, dz * s, -dy * s))
+            uvs.append((i / sides, row / (len(points) - 1)))
+    for row in range(len(points) - 1):
+        for col in range(sides):
+            a = row * sides + col
+            b = row * sides + (col + 1) % sides
+            indices.extend(((a, b, b + sides), (a, b + sides, a + sides)))
+    GEOMETRY[f'NS_Uniform{fabric}'].append((vertices, normals, indices, [((joint, 1.),)] * len(vertices), uvs))
+
+
+def wrinkles(strength):
+    def shape(point, angle, height):
+        x, y, z = point
+        folds = sin(1.04 * z + 2.8 * sin(2 * angle)) + .45 * sin(1.86 * z - 3 * angle)
+        weight = strength * sin(height * tau / 2) ** .55 * folds
+        return x + cos(angle) * weight, y + sin(angle) * weight, z + .28 * weight
+    return shape
+
+
+def hair_shape(point, angle, height):
+    x, y, z = point
+    hairline = (1 - height) ** 2 * (3.0 * cos(angle) + .85 * sin(2 * angle))
+    texture = sin(tau * height / 2) ** .53 * (
+        .16 * sin(5 * angle + 1.8 * height) + .20 * sin(17 * angle + 2.1 * height) + .08 * sin(29 * angle))
+    return x + texture * cos(angle), y + texture * sin(angle), z + hairline + .8 * texture
+
+
+def canvas_shape(point, angle, height):
+    x, y, z = point
+    edge = sin(height * tau / 2)
+    rear = max(0.0, -cos(angle))
+    crease = .42 * sin(8.0 * angle + 14.0 * height) + .22 * sin(13.0 * angle - 18.0 * height)
+    return x - rear * edge * (.78 + crease), y + .36 * edge * sin(5.0 * height), z + .45 * edge * sin(angle)
 
 
 def build_outfit():
-    rigid('Navy', 'spine', [(0,0,85,8,13),(-.3,0,89,10.2,15.6),(-.7,0,96,10.9,14.8),(-.8,0,110,11.2,15),(-.6,0,124,12,17),(-.8,0,134,10.9,17.8),(-.5,0,140,8.5,13.3),(0,0,143,6.1,8)], 24, .78)
-    rigid('Ribbing', 'spine', [(0,0,85,8.6,13.2),(-.2,0,87,10,15.1),(-.3,0,90,10.4,15.6)], 24, .78)
-    rigid('Ribbing', 'spine', [(0,0,141,6.3,8),(0,0,144,5.6,7),(.5,0,147,5.1,6.2)], 24, .9)
-    rigid('Piping', 'spine', [(10.1,0,90,.75,.48),(10.7,0,107,.75,.48),(11.3,0,124,.75,.48),(9.0,0,136,.75,.48),(6.2,0,143,.6,.42)], 8)
-    rigid('Patch', 'spine', [(10.1,-7.8,120,.65,1.5),(10.4,-7.6,121,.72,1.75),(10.3,-7.4,124,.65,1.55)], 12, .43)
-    rigid('Bag', 'spine', [(-12,0,91,3.1,8),(-13.7,0,94,5.3,10.6),(-14.4,0,99,6.9,11.7),(-14.8,0,114,7.5,12),(-14.0,0,126,6.4,11),(-12,0,132,4.6,8.4),(-10.5,0,135,2.8,5.6)], 24, .55)
-    rigid('Webbing', 'spine', [(-19,0,95,2,8),(-20,0,98,3.1,9.1),(-20,0,106,3.25,9.2),(-19,0,111,2.1,8.0)], 20, .52)
-    rigid('Piping', 'spine', [(-21,0,108,.9,8.9),(-21,0,109,.9,8.9)], 16, .22)
-    rigid('Patch', 'spine', [(-22.2,-4,112,1,2.3),(-22.2,-4,115,1,2.3)], 12, .22)
+    torso = [(0,0,85,8,13),(-.3,0,89,9.8,15.5),(-.7,0,94,10.8,15.4),
+          (-.8,0,102,10.5,14.7),(-.8,0,110,10.4,14.7),(-1.0,0,117,10.8,15.8),(-.7,0,124,11.1,16.4),
+          (-.7,0,130,10.7,17.5),(-.6,0,133.3,10.25,18.1),(-.5,0,136,9.65,17.8),
+          (-.4,0,138.4,8.55,15.25),(-.25,0,140.3,7.24,12.1),(0,0,143,5.6,7.3)]
+    loft('Navy', torso, [(('pelvis', .62), ('spine', .38)), (('pelvis', .39), ('spine', .61))] +
+         [(('spine', 1.),)] * (len(torso) - 2), 44, .94, wrinkles(.48))
+    rigid('Ribbing', 'spine', [(0,0,85,8.2,13.4),(-.2,0,87,9.6,15.0),(-.3,0,90,10.0,15.5)], 28, .86)
+    rigid('Ribbing', 'spine', [(0,0,141.4,6.18,7.65),(.1,0,143.2,5.75,7.10),
+          (.24,0,144.8,5.43,6.47),(.35,0,146.3,4.97,5.92)], 36, .96)
+    rigid('Zip', 'spine', [(9.6,0,89,.4,.3),(9.9,0,107,.45,.28),(10.7,0,125,.42,.28),(8.5,0,137,.42,.28),(5.6,0,145,.34,.28)], 10)
+    rigid('Bag', 'spine', [(-12,0,92,2.9,7.3),(-13.8,0,93.4,4.8,10.3),(-14.7,0,96,6.9,12.15),
+          (-15.0,0,100,7.8,13.1),(-15.1,0,105,7.9,13.4),(-15.0,0,110,7.85,13.45),
+          (-14.8,0,115,7.7,13.4),(-14.5,0,119,7.1,13.05),(-14.0,0,123,6.6,12.5),
+          (-12.7,0,129,5.2,10.9),(-12.15,0,131.2,4.65,9.9),(-11.8,0,133,3.9,8.2),
+          (-11.6,0,134,2.7,5.85)], 52, .87, canvas_shape)
+    rigid('Bag', 'spine', [(-21.3,0,95,2.45,8.6),(-22.1,0,96.5,2.7,9.78),(-22.45,0,99,3.0,10.65),
+          (-22.4,0,102,3.2,10.9),(-22.05,0,105.2,3.12,10.91),(-21.95,0,107.7,3.04,10.3),
+          (-21.5,0,110.0,2.4,9.2)], 44, .81, wrinkles(.20))
+    edge('Webbing', 'spine', [(-23.5,-9.6,108.0),(-24.65,-6.9,109.1),(-25.1,-3.2,109.7),(-25.2,0,109.9),
+         (-25.0,3.8,109.6),(-24.5,8.0,108.8),(-23.4,9.9,107.6)], .34, .48)
+    edge('Zip', 'spine', [(-24.4,-7.6,109),(-25.2,-4,109.5),(-25.6,0,109.8),(-25.3,4.8,109.5),(-24.2,8.6,108.5)], .18, .17)
+    edge('Zip', 'spine', [(-24.9,-7.8,108.8),(-25.3,-7.9,107.6),(-25.1,-8.2,106.1)], .38, .26)
+    edge('Piping', 'spine', [(-16.3,-12.1,105),(-18.6,-12.5,116),(-18.8,-10.7,124),(-17.9,-7.1,129.2),
+         (-17.6,-3.3,131.1),(-17.4,0,131.4),(-17.6,3.3,131.1),(-17.9,7.1,129.2),
+         (-18.8,10.7,124),(-18.6,12.5,116),(-16.3,12.1,105)], .35, .28)
+    edge('Webbing', 'spine', [(-13.5,-3.2,132.0),(-13.1,-2.2,136.3),(-13.1,0,137.2),(-13.1,2.2,136.3),(-13.5,3.2,132.0)], .56, .63)
     rigid('Skin', 'head', [(0,0,144,4.5,5),(0,0,148,4.8,5.3),(.6,0,153,4.4,5)], 20)
     rigid('Skin', 'head', [(3.2,0,148.4,3.8,3.8),(2.3,0,150,6,5.2),(1.8,0,154,7.25,6.9),(1,0,159,8.1,7.4),(.45,0,165,7.7,7.2),(0,0,169,6.1,5.85),(-.6,0,172,3.65,3.6),(-.8,0,174,.5,.55)], 28, .9)
-    rigid('Hair', 'head', [(-5.1,0,152,1.7,5),(-5.0,0,155,3.7,6.45),(-3.9,0,160,6.0,7.45),(-1.8,0,166,8.65,7.9),(-.85,0,170,8.25,7.25),(-.65,0,173.5,6.6,5.85),(-1.6,0,175.5,4.5,4.05),(-3,0,176.3,1.1,1.2)], 28, .86)
+    rigid('Hair', 'head', [(-1.3,0,157,6.6,6.8),(-1.5,0,159.6,7.5,7.5),(-1.45,0,162.4,8.12,7.95),
+          (-1.27,-.08,165.3,8.54,8.10),(-1.15,-.24,168.1,8.44,7.94),(-1.4,-.40,170.5,8.10,7.28),
+          (-2.1,-.62,172.8,7.32,6.74),(-2.25,-.8,174.35,6.39,5.94),
+          (-2.55,-.86,175.68,4.8,4.5),(-2.78,-1.05,176.38,3.2,3.19),(-2.85,-1.16,176.8,.65,.65)],
+          56, .95, hair_shape)
     for side, sign in [('l', -1), ('r', 1)]:
         arm, forearm = f'arm_{side}', f'forearm_{side}'
         thigh, shin, foot = f'thigh_{side}', f'shin_{side}', f'foot_{side}'
         upper, lower = ((arm, 1.),), ((forearm, 1.),)
         elbow = ((arm, .45), (forearm, .55))
+        shoulder_joint = ((arm, .56), ('spine', .44))
+        shoulder_cap = ((arm, .28), ('spine', .72))
         y = sign
-        loft('Navy', [(4,y*20.5,87,3.6,3.4),(3.5,y*21.2,93,4.1,3.8),(2,y*21.3,104,4.55,4.1),(0,y*21.2,111,4.75,4.5),(-.6,y*20.8,118,5.15,4.8),(-.8,y*19.3,128,5.8,5.15),(-.6,y*17.5,135,5.0,4.9),(-.1,y*16.0,139,3.25,3.6)], [lower,lower,lower,elbow,upper,upper,upper,upper], 20)
+        def shoulder(point):
+            x, across, z = point
+            return 'Shoulder' if 124 < z and y * across >= 14.8 and z > 130.0 + .58 * x - .83 * (y * across - 18.0) else 'Navy'
+        loft('Navy', [(4,y*20.5,87,3.6,3.4),(3.55,y*21.0,91,4.2,3.9),(3.0,y*21.25,95,4.22,3.83),
+             (2.1,y*21.4,102,4.45,4.05),(.7,y*21.2,107,4.60,4.3),(0,y*20.9,112,4.85,4.56),
+             (-.5,y*20.7,118,5.02,4.64),(-.6,y*20.15,124,5.57,5.05),(-.7,y*19.45,129,5.57,5.2),
+             (-.68,y*18.5,132,5.48,5.20),(-.57,y*17.65,135,5.14,4.94),
+             (-.44,y*16.8,137.35,4.57,4.28),(-.15,y*15.8,139,3.35,3.54)],
+             [lower]*4 + [elbow]*2 + [upper]*4 + [shoulder_joint]*2 + [shoulder_cap], 40, shape=wrinkles(.39), panel=shoulder)
         rigid('Ribbing', forearm, [(4.5,y*20.3,86.0,3.55,3.4),(4,y*20.6,90,3.9,3.55)], 16)
-        rigid('Skin', forearm, [(5.5,y*20.0,78.8,1.7,2.3),(5,y*20.15,81,2.6,2.8),(4.6,y*20.45,85,3.15,2.9),(4.1,y*20.55,88,2.6,2.5)], 16, .8)
-        rigid('Piping', arm, [(-.5,y*24.3,121,.75,.72),(-.85,y*24.5,128,.75,.68),(-1,y*22.5,134,.75,.56),(-1,y*19.6,137,.7,.54)], 10)
-        rigid('Webbing', 'spine', [(-6,y*12.3,116,1.8,1.5),(-7,y*12.5,127,1.6,1.55),(-4,y*11.2,137,1.7,1.5),(1.7,y*10.6,140,1.8,1.4),(5.4,y*10.5,141,1.4,1.1)], 12, .54)
-        rigid('Webbing', 'spine', [(8,y*11,104,1,1.45),(9.6,y*11.3,118,1.2,1.45),(8,y*10.8,133,1.2,1.45),(5.6,y*10.4,140,1.4,1.25)], 12, .54)
-        loft('Trousers', [(-1,y*8,7,4.15,4.1),(-.9,y*8,17,5.15,4.6),(-.3,y*8,34,6.3,5.25),(1.3,y*8,47,6.9,5.8),(.8,y*7.7,57,7.2,6.1),(0,y*7.3,69,7.8,6.85),(-.2,y*6.8,86,8.4,7.6),(-.3,y*6.1,91,8.6,7.1)], [((shin,1.),)]*3 + [((shin,.52),(thigh,.48))] + [((thigh,1.),)]*3 + [((thigh,.5),('pelvis',.5))], 20, .87)
+        rigid('Skin', forearm, [(5.25,y*20.1,81.1,1.5,2.13),(5.03,y*20.25,82.65,2.4,2.75),
+              (4.66,y*20.45,85,2.84,2.77),(4.11,y*20.55,88,2.46,2.40)], 26, .92)
+        for finger in range(4):
+            x = 3.65 + finger * 1.14
+            breadth = y * (20.65 + .16 * finger)
+            bottom = 78.2 + .35 * abs(finger - 1)
+            rigid('Skin', forearm, [(x + .23, breadth - y * .25, bottom, .27, .30),
+                  (x + .18, breadth - y * .06, bottom + .55, .49, .54),
+                  (x, breadth, 81.7, .55, .60), (x, breadth, 83.4, .55, .62)], 12)
+        rigid('Skin', forearm, [(5.4,y*18.5,82.0,1.8,.75),(6.2,y*18.3,84.2,2.4,.90),(5.7,y*19.2,86.6,1.45,.72)], 12)
+        edge('Webbing', 'spine', [(-22.0,y*9.4,98),(-16.8,y*11.6,107),(-13.4,y*12.95,114),(-12.9,y*12.6,124),
+             (-10.2,y*11.9,134),(-5.0,y*10.2,140),(1.7,y*10.8,141.0),(6.1,y*11.25,138.0),
+             (8.4,y*11.8,131.5),(9.15,y*11.65,121),(8.6,y*11,109),(7.7,y*11.2,100)], .72, 2.07)
+        loft('Trousers', [(-.5,y*8,6.8,4.25,4.2),(-.8,y*8,9.7,5.3,4.68),(-.9,y*8,14.4,5.12,4.56),
+             (-1.1,y*8,24,5.35,4.84),(-.3,y*8,35,5.57,5.15),(.85,y*8,44.3,6.22,5.51),(1.2,y*8,49,6.63,5.59),
+             (.45,y*7.7,57,6.94,6.04),(-.3,y*7.4,68,7.39,6.45),(-.2,y*6.85,82,8.05,7.24),
+             (-.3,y*6.1,91,8.55,7.1)],
+             [((shin,1.),)]*5 + [((shin,.66),(thigh,.34)),((shin,.35),(thigh,.65))] +
+             [((thigh,1.),)]*3 + [((thigh,.5),('pelvis',.5))], 28, .92, wrinkles(.42))
         rigid('Shoes', foot, [(2.7,y*8,1,11.5,5.3),(3.1,y*8,4,12.3,5.4),(2.4,y*8,6.8,10.5,5.1),(-.9,y*8,10.2,6.3,4.5)], 20, .57)
         rigid('Soles', foot, [(3,y*8,.35,12,5.36),(3,y*8,1.45,12.5,5.55),(3,y*8,2.7,12.5,5.55)], 20, .56)
         rigid('Skin', 'head', [(0,y*7.05,154.8,1.1,.85),(0,y*7.4,157,1.65,1.25),(0,y*7.45,159.2,1.75,1.32),(-.2,y*7.1,161.6,1.3,.9)], 12)

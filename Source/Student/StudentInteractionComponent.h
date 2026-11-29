@@ -30,6 +30,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
 	void SetInteractionDistance(float InDistance);
+	void EnableNearbyFocus(float Reach) { NearbyReach = Reach; }
 
 protected:
 	/** Maximum trace distance used for interaction checks. */
@@ -42,5 +43,8 @@ protected:
 
 	bool TraceForward(FHitResult& OutHit) const;
 
+private:
+	AActor* ResolveFocus() const;
+	float NearbyReach = 0.f;
 	TWeakObjectPtr<AActor> FocusedActor;
 };

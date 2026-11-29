@@ -20,8 +20,17 @@ namespace NightSchool
 	inline constexpr float StairLandingY = -510.f;
 	inline constexpr float StairEntryY = -490.f;
 	inline constexpr float DormRoomDoorX = -700.f;
+	inline constexpr float Dorm201DoorX = -1880.f;
+	inline constexpr float ReadingSideWallX = -400.f;
+	inline constexpr float StudyAnnexPassY = 255.f;
+	inline constexpr float WashAnnexPassY = 660.f;
+	inline constexpr float AnnexPassHalfWidth = 86.f;
 	inline constexpr float AnnexRoomDoorX = -1870.f;
 	inline constexpr float ReadingRoomDoorX = -720.f;
+	inline constexpr float ReadingBackWallY = 780.f;
+	inline constexpr float RulesPassageX = -740.f;
+	inline constexpr float RulesPassageHalfWidth = 88.f;
+	inline constexpr float RulesDoorY = 1110.f;
 
 	inline FVector Origin()
 	{
@@ -151,13 +160,14 @@ namespace NightSchool
 		const int32 Floor = FloorAt(Feet);
 		const int32 GoalFloor = FloorAt(Destination);
 		const bool bSameFloor = Floor == GoalFloor;
-		const bool bPlayerWest = Floor == 2 && Local.X < -1100.f;
-		const bool bGoalWest = GoalFloor == 2 && Goal.X < -1100.f;
+		const bool bPlayerWest = Floor > 0 && Local.X < -1130.f;
+		const bool bGoalWest = GoalFloor > 0 && Goal.X < -1130.f;
 		const bool bInUpperRoom = Floor > 0 && Local.Y >= 44.f;
 		const bool bGoalInUpperRoom = GoalFloor > 0 && Goal.Y >= -12.f;
 		if (bInUpperRoom && (!bSameFloor || !bGoalInUpperRoom || bPlayerWest != bGoalWest))
 		{
-			const float DoorX = Floor == 1 ? DormRoomDoorX : bPlayerWest ? AnnexRoomDoorX : ReadingRoomDoorX;
+			const float DoorX = Floor == 1 ? (bPlayerWest ? Dorm201DoorX : DormRoomDoorX)
+				: (bPlayerWest ? AnnexRoomDoorX : ReadingRoomDoorX);
 			const float TurnY = FMath::Abs(Local.X - DoorX) > 40.f ? 106.f : -76.f;
 			return AtFloor(DoorX, TurnY, 141.f, Floor);
 		}
@@ -177,7 +187,8 @@ namespace NightSchool
 				}
 				return AtFloor(LobbyX, StairLandingY, 142.f, Floor);
 			}
-			const float DoorX = Floor == 1 ? DormRoomDoorX : bGoalWest ? AnnexRoomDoorX : ReadingRoomDoorX;
+			const float DoorX = Floor == 1 ? (bGoalWest ? Dorm201DoorX : DormRoomDoorX)
+				: (bGoalWest ? AnnexRoomDoorX : ReadingRoomDoorX);
 			if (FMath::Abs(Local.X - DoorX) > 40.f)
 			{
 				return AtFloor(DoorX, -105.f, 142.f, Floor);

@@ -6,6 +6,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NightSchool/NightSchoolArt.h"
 #include "NightSchool/NightSchoolDirector.h"
+#include "UObject/ConstructorHelpers.h"
 
 ANightSchoolProp::ANightSchoolProp()
 {
@@ -18,6 +19,8 @@ ANightSchoolProp::ANightSchoolProp()
 	CollisionBox->SetCollisionProfileName(TEXT("BlockAllDynamic"));
 	CollisionBox->SetBoxExtent(FVector(30.f, 30.f, 30.f));
 	CollisionBox->SetHiddenInGame(true);
+	static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> Timber(TEXT("/Game/NightSchool/ReferenceSurfaces/M_ReferenceDoor"));
+	DoorTimber = Timber.Get();
 }
 
 void ANightSchoolProp::Configure(ENightPropId InId, const FVector& InExtent, const FLinearColor& InColor, const FText& InPrompt, const FVector& InSlide)
@@ -40,7 +43,7 @@ void ANightSchoolProp::Configure(ENightPropId InId, const FVector& InExtent, con
 	}
 
 	// The final figure already has a visible model. Its interaction volume needs no second body.
-	if (UStaticMesh* Cube = InId == ENightPropId::SelfFigure ? nullptr : NightSchoolArt::Cube())
+	if (UStaticMesh* Cube = InId == ENightPropId::SelfFigure || InId == ENightPropId::RulesShelf ? nullptr : NightSchoolArt::Cube())
 	{
 		Body = NewObject<UStaticMeshComponent>(this, TEXT("Body"));
 		Body->SetStaticMesh(Cube);
@@ -48,13 +51,19 @@ void ANightSchoolProp::Configure(ENightPropId InId, const FVector& InExtent, con
 		Body->SetRelativeScale3D((InExtent * 2.f) / 100.f);
 		Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Body->SetCastShadow(true);
-		if (UMaterialInstanceDynamic* Mid = NightSchoolArt::MakeColor(this, InColor))
+		const bool bTimberDoor = bDoor && InExtent.Z >= 88.f
+			&& InId != ENightPropId::DormEntrance && InId != ENightPropId::LightDoor && InId != ENightPropId::ShedDoor;
+		if (bTimberDoor && DoorTimber)
+		{
+			Body->SetMaterial(0, DoorTimber);
+		}
+		else if (UMaterialInstanceDynamic* Mid = NightSchoolArt::MakeColor(this, InColor))
 		{
 			Body->SetMaterial(0, Mid);
 		}
 		Body->RegisterComponent();
 	}
-	if (bDoor)
+	if (bDoor && InId != ENightPropId::RulesShelf)
 	{
 		BuildDoorHardware(InExtent);
 	}
@@ -125,13 +134,21 @@ const FText& ANightSchoolProp::GetPrompt() const
 {
 	static const FText Empty;
 	static const FText CloseEntrance = NSLOCTEXT("NightSchool", "CloseDormEntrance", "关上宿舍大门");
+	static const FText Close201 = NSLOCTEXT("NightSchool", "Close201", "关上 201 宿舍门");
+	static const FText Close203 = NSLOCTEXT("NightSchool", "Close203", "关上 203 宿舍门");
 	if (!bAvailable || bConsumed)
 	{
 		return Empty;
 	}
 	if (bDoorOpen)
 	{
-		return PropId == ENightPropId::DormEntrance ? CloseEntrance : Empty;
+		switch (PropId)
+		{
+		case ENightPropId::DormEntrance: return CloseEntrance;
+		case ENightPropId::Dorm201Door: return Close201;
+		case ENightPropId::Dorm203Door: return Close203;
+		default: return Empty;
+		}
 	}
 	return Prompt;
 }
@@ -157,7 +174,7 @@ void ANightSchoolProp::OpenDoor()
 	bDoorOpen = true;
 	bSlideDone = false;
 	SetActorTickEnabled(true);
-	if (PropId != ENightPropId::DormEntrance)
+	if (!IsSwingDoor())
 	{
 		SetActorEnableCollision(false);
 	}
@@ -211,7 +228,7 @@ void ANightSchoolProp::Interact_Implementation(AActor* Interactor)
 	ANightSchoolDirector* Director = ANightSchoolDirector::Find(GetWorld());
 	if (bDoorOpen)
 	{
-		if (PropId == ENightPropId::DormEntrance && Director && !Director->IsEnding())
+		if (IsSwingDoor() && Director && !Director->IsEnding())
 		{
 			bDoorOpen = false;
 			bSlideDone = DoorProgress <= 0.f;
@@ -225,12 +242,19 @@ void ANightSchoolProp::Interact_Implementation(AActor* Interactor)
 	}
 }
 
-void ANightSchoolProp::SetEntrancePose(float Progress)
+bool ANightSchoolProp::IsSwingDoor() const
+{
+	return PropId == ENightPropId::DormEntrance || PropId == ENightPropId::Dorm201Door || PropId == ENightPropId::Dorm203Door;
+}
+
+void ANightSchoolProp::SetSwingDoorPose(float Progress)
 {
 	const FVector Extent = CollisionBox->GetUnscaledBoxExtent();
-	const FVector HingeOffset(-Extent.X, Extent.Y - 3.f, 0.f);
+	const bool bEntrance = PropId == ENightPropId::DormEntrance;
+	const FVector HingeOffset = bEntrance ? FVector(-Extent.X, Extent.Y - 3.f, 0.f)
+		: FVector(-Extent.X + 3.f, Extent.Y, 0.f);
 	const float Smooth = FMath::SmoothStep(0.f, 1.f, Progress);
-	const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians(-91.f * Smooth));
+	const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians((bEntrance ? -91.f : 91.f) * Smooth));
 	const FVector Center = ClosedLocation + HingeOffset - Rotation.RotateVector(HingeOffset);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(DormEntranceSwing), false, this);
 	const FCollisionObjectQueryParams Pawns(ECC_Pawn);
@@ -251,10 +275,10 @@ void ANightSchoolProp::Tick(float DeltaSeconds)
 	}
 	const float Target = bDoorOpen ? 1.f : 0.f;
 	const float Next = FMath::FInterpConstantTo(DoorProgress, Target, DeltaSeconds, 1.15f);
-	if (PropId == ENightPropId::DormEntrance)
+	if (IsSwingDoor())
 	{
 		// Limit each rotation step so a long frame cannot swing across a player in the doorway.
-		SetEntrancePose(DoorProgress + FMath::Clamp(Next - DoorProgress, -.04f, .04f));
+		SetSwingDoorPose(DoorProgress + FMath::Clamp(Next - DoorProgress, -.04f, .04f));
 	}
 	else
 	{
@@ -264,6 +288,10 @@ void ANightSchoolProp::Tick(float DeltaSeconds)
 	if (DoorProgress == Target)
 	{
 		bSlideDone = true;
+		if (PropId == ENightPropId::RulesShelf)
+		{
+			SetActorEnableCollision(bAvailable);
+		}
 		SetActorTickEnabled(false);
 	}
 }

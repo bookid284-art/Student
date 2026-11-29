@@ -9,8 +9,11 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "EnhancedInputComponent.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Math/RotationMatrix.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -26,9 +29,78 @@
 #include "Student.h"
 #include "StudentInteractionComponent.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Widgets/SViewport.h"
 
 namespace
 {
+	constexpr float BaseFieldOfView = 74.f;
+	constexpr float JumpBufferDuration = .11f;
+	constexpr float ShortJumpSpeed = 150.f;
+
+	class FNightSchoolInputDeviceTracker final : public IInputProcessor
+	{
+	public:
+		FNightSchoolInputDeviceTracker(ANightSchoolCharacter* InPlayer, const TSharedPtr<SWidget>& InHud)
+			: Player(InPlayer), Hud(InHud) {}
+
+		void Tick(float, FSlateApplication&, TSharedRef<ICursor>) override {}
+
+		bool HandleKeyDownEvent(FSlateApplication&, const FKeyEvent& Event) override
+		{
+			if (!Event.IsRepeat())
+			{
+				Observe(Event.GetUserIndex(), Event.GetKey().IsGamepadKey());
+			}
+			return false;
+		}
+
+		bool HandleAnalogInputEvent(FSlateApplication&, const FAnalogInputEvent& Event) override
+		{
+			if (Event.GetKey().IsGamepadKey() && FMath::Abs(Event.GetAnalogValue()) >= .23f)
+			{
+				Observe(Event.GetUserIndex(), true);
+			}
+			return false;
+		}
+
+		bool HandleMouseMoveEvent(FSlateApplication&, const FPointerEvent& Event) override
+		{
+			if (Event.GetCursorDelta().SizeSquared() >= 4.f)
+			{
+				Observe(Event.GetUserIndex(), false);
+			}
+			return false;
+		}
+
+		bool HandleMouseButtonDownEvent(FSlateApplication&, const FPointerEvent& Event) override
+		{
+			Observe(Event.GetUserIndex(), false);
+			return false;
+		}
+
+	private:
+		void Observe(int32 User, bool bGamepad) const
+		{
+			if (ANightSchoolCharacter* Current = Player.Get())
+			{
+				UGameViewportClient* Client = Current->GetWorld() ? Current->GetWorld()->GetGameViewport() : nullptr;
+				const TSharedPtr<SViewport> Viewport = Client ? Client->GetGameViewportWidget() : nullptr;
+				const TSharedPtr<SWidget> Widget = Hud.Pin();
+				const auto HasFocus = [User](const TSharedPtr<SWidget>& Target)
+				{
+					return Target && (Target->HasUserFocus(User).IsSet() || Target->HasUserFocusedDescendants(User));
+				};
+				if (HasFocus(Widget) || HasFocus(Viewport))
+				{
+					Current->SetGamepadInputActive(bGamepad);
+				}
+			}
+		}
+
+		TWeakObjectPtr<ANightSchoolCharacter> Player;
+		TWeakPtr<SWidget> Hud;
+	};
+
 	void MapAxisKey(UInputMappingContext* Context, UInputAction* Action, const FKey& Key, bool bNegate, bool bToY, UObject* Outer)
 	{
 		FEnhancedActionKeyMapping& Mapping = Context->MapKey(Action, Key);
@@ -56,21 +128,31 @@ ANightSchoolCharacter::ANightSchoolCharacter()
 	bUseControllerRotationYaw = true;
 	bUseControllerRotationRoll = false;
 
-	GetCharacterMovement()->bOrientRotationToMovement = false;
-	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
-	GetCharacterMovement()->MaxWalkSpeedCrouched = CrouchSpeed;
-	GetCharacterMovement()->JumpZVelocity = 280.f;
-	GetCharacterMovement()->AirControl = 0.25f;
-	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
-	GetCharacterMovement()->SetCrouchedHalfHeight(60.f);
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->bOrientRotationToMovement = false;
+	Movement->MaxWalkSpeed = WalkSpeed;
+	Movement->MaxWalkSpeedCrouched = CrouchSpeed;
+	Movement->MaxAcceleration = 2280.f;
+	Movement->GroundFriction = 10.f;
+	Movement->bUseSeparateBrakingFriction = true;
+	Movement->BrakingFriction = 5.5f;
+	Movement->BrakingFrictionFactor = 1.f;
+	Movement->BrakingDecelerationWalking = 2580.f;
+	Movement->JumpZVelocity = 338.f;
+	Movement->GravityScale = 1.22f;
+	Movement->AirControl = .36f;
+	Movement->AirControlBoostMultiplier = 1.35f;
+	Movement->AirControlBoostVelocityThreshold = 95.f;
+	Movement->GetNavAgentPropertiesRef().bCanCrouch = true;
+	Movement->SetCrouchedHalfHeight(60.f);
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> BodyAsset(TEXT("/Game/NightSchool/Characters/SM_XuZhixia_Night"));
 	StudentBodyAsset = BodyAsset.Object;
-	static ConstructorHelpers::FObjectFinderOptional<USkeletalMesh> Rig(TEXT("/Game/NightSchool/Characters/XuZhixia/SK_XuZhixia/SkeletalMeshes/SK_XuZhixia"));
-	static ConstructorHelpers::FObjectFinderOptional<UAnimSequence> Idle(TEXT("/Game/NightSchool/Characters/XuZhixia/SK_XuZhixia/SkeletalMeshes/SK_XuZhixiaNS_Idle"));
-	static ConstructorHelpers::FObjectFinderOptional<UAnimSequence> Walk(TEXT("/Game/NightSchool/Characters/XuZhixia/SK_XuZhixia/SkeletalMeshes/SK_XuZhixiaNS_Walk"));
-	static ConstructorHelpers::FObjectFinderOptional<UAnimSequence> Run(TEXT("/Game/NightSchool/Characters/XuZhixia/SK_XuZhixia/SkeletalMeshes/SK_XuZhixiaNS_Run"));
-	static ConstructorHelpers::FObjectFinderOptional<UAnimSequence> CrouchIdle(TEXT("/Game/NightSchool/Characters/XuZhixia/SK_XuZhixia/SkeletalMeshes/SK_XuZhixiaNS_CrouchIdle"));
-	static ConstructorHelpers::FObjectFinderOptional<UAnimSequence> CrouchWalk(TEXT("/Game/NightSchool/Characters/XuZhixia/SK_XuZhixia/SkeletalMeshes/SK_XuZhixiaNS_CrouchWalk"));
+	static ConstructorHelpers::FObjectFinderOptional<USkeletalMesh> Rig(TEXT("/Game/NightSchool/Characters/PortraitStyle/SK_XuZhixia/SkeletalMeshes/SK_XuZhixia"));
+	static ConstructorHelpers::FObjectFinderOptional<UAnimSequence> Idle(TEXT("/Game/NightSchool/Characters/PortraitStyle/SK_XuZhixia/SkeletalMeshes/SK_XuZhixiaNS_Idle"));
+	static ConstructorHelpers::FObjectFinderOptional<UAnimSequence> Walk(TEXT("/Game/NightSchool/Characters/PortraitStyle/SK_XuZhixia/SkeletalMeshes/SK_XuZhixiaNS_Walk"));
+	static ConstructorHelpers::FObjectFinderOptional<UAnimSequence> Run(TEXT("/Game/NightSchool/Characters/PortraitStyle/SK_XuZhixia/SkeletalMeshes/SK_XuZhixiaNS_Run"));
+	static ConstructorHelpers::FObjectFinderOptional<UAnimSequence> CrouchIdle(TEXT("/Game/NightSchool/Characters/PortraitStyle/SK_XuZhixia/SkeletalMeshes/SK_XuZhixiaNS_CrouchIdle"));
+	static ConstructorHelpers::FObjectFinderOptional<UAnimSequence> CrouchWalk(TEXT("/Game/NightSchool/Characters/PortraitStyle/SK_XuZhixia/SkeletalMeshes/SK_XuZhixiaNS_CrouchWalk"));
 	BodyIdle = Idle.Get();
 	BodyWalk = Walk.Get();
 	BodyRun = Run.Get();
@@ -78,14 +160,14 @@ ANightSchoolCharacter::ANightSchoolCharacter()
 	BodyCrouchWalk = CrouchWalk.Get();
 	GetMesh()->SetSkeletalMeshAsset(Rig.Get());
 	GetMesh()->SetHiddenInGame(!Rig.Get());
-	GetMesh()->SetCastShadow(false);
+	GetMesh()->SetCastShadow(true);
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(GetCapsuleComponent());
 	Camera->SetRelativeLocation(FVector(0.f, 0.f, 64.f));
 	Camera->bUsePawnControlRotation = false;
-	Camera->SetFieldOfView(74.f);
+	Camera->SetFieldOfView(BaseFieldOfView);
 
 	Flashlight = CreateDefaultSubobject<USpotLightComponent>(TEXT("Flashlight"));
 	Flashlight->SetupAttachment(Camera);
@@ -110,6 +192,7 @@ void ANightSchoolCharacter::BeginPlay()
 	if (Interaction)
 	{
 		Interaction->SetInteractionDistance(280.f);
+		Interaction->EnableNearbyFocus(160.f);
 	}
 	if (Flashlight)
 	{
@@ -150,39 +233,8 @@ void ANightSchoolCharacter::Tick(float DeltaSeconds)
 		return;
 	}
 
-	const bool bMoving = GetVelocity().SizeSquared() > 80.f;
-	if (bSprintHeld && !bIsCrouched && !bReading && bMoving && !bExhausted)
-	{
-		Stamina = FMath::Max(0.f, Stamina - DeltaSeconds);
-		if (Stamina <= 0.f)
-		{
-			bExhausted = true;
-		}
-	}
-	else
-	{
-		Stamina = FMath::Min(MaxStamina, Stamina + DeltaSeconds * 0.62f);
-		if (Stamina >= MaxStamina * 0.4f)
-		{
-			bExhausted = false;
-		}
-	}
-
+	UpdateLocomotion(DeltaSeconds);
 	UpdateLean(DeltaSeconds);
-	float Speed = WalkSpeed;
-	if (bIsCrouched)
-	{
-		Speed = CrouchSpeed;
-	}
-	else if (bSprintHeld && !bExhausted && !bReading && FMath::Abs(LeanAlpha) < 0.2f)
-	{
-		Speed = SprintSpeed;
-	}
-	if (FMath::Abs(LeanAlpha) >= 0.2f)
-	{
-		Speed *= 0.62f;
-	}
-	GetCharacterMovement()->MaxWalkSpeed = Speed;
 
 	if (bFlashlightOn)
 	{
@@ -195,6 +247,72 @@ void ANightSchoolCharacter::Tick(float DeltaSeconds)
 	if (Flashlight)
 	{
 		Flashlight->SetVisibility(bFlashlightOn && Battery > 0.f);
+	}
+}
+
+bool ANightSchoolCharacter::IsMovementInputBlocked() const
+{
+	return bReading || bPreviewing || bEnded || bJournalOpen || bBackpackOpen || bSaveMenuOpen;
+}
+
+void ANightSchoolCharacter::ResetMovementInput()
+{
+	MoveStopped();
+	bSprintHeld = false;
+	bGamepadSprint = false;
+	SprintAmount = 0.f;
+	bJumpHeld = false;
+	bCanShortenJump = false;
+	JumpBufferRemaining = 0.f;
+	StopJumping();
+	ConsumeMovementInputVector();
+}
+
+void ANightSchoolCharacter::UpdateLocomotion(float DeltaSeconds)
+{
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const bool bGrounded = Movement->IsMovingOnGround();
+	const bool bLean = FMath::Abs(LeanAlpha) >= .2f || bLeanLeft != bLeanRight;
+	if (MoveAxis.Y <= .2f || bIsCrouched || bLean || bExhausted)
+	{
+		bGamepadSprint = false;
+	}
+	const bool bCanSprint = !IsMovementInputBlocked() && (bSprintHeld || bGamepadSprint) && !bIsCrouched && !bLean && MoveAxis.Y > .2f;
+	const float ForwardSpeed = FVector::DotProduct(GetVelocity(), GetActorForwardVector());
+	if (bGrounded && bCanSprint && !bExhausted && ForwardSpeed > WalkSpeed * .65f)
+	{
+		Stamina = FMath::Max(0.f, Stamina - DeltaSeconds);
+		bExhausted = Stamina <= 0.f;
+	}
+	else if (bGrounded)
+	{
+		Stamina = FMath::Min(MaxStamina, Stamina + DeltaSeconds * .62f);
+		if (Stamina >= MaxStamina * .4f)
+		{
+			bExhausted = false;
+		}
+	}
+
+	if (bGrounded || IsMovementInputBlocked())
+	{
+		const bool bSprint = bGrounded && bCanSprint && !bExhausted;
+		SprintAmount = FMath::FInterpConstantTo(SprintAmount, bSprint ? 1.f : 0.f, DeltaSeconds, bSprint ? 5.2f : 8.f);
+	}
+	const float LeanScale = bLean ? .62f : 1.f;
+	Movement->MaxWalkSpeed = FMath::Lerp(WalkSpeed, SprintSpeed, SprintAmount) * LeanScale;
+	Movement->MaxWalkSpeedCrouched = CrouchSpeed * LeanScale;
+
+	if (JumpBufferRemaining > 0.f)
+	{
+		if (bGrounded && !bIsCrouched && !Movement->bWantsToCrouch && !IsMovementInputBlocked())
+		{
+			JumpBufferRemaining = 0.f;
+			Jump();
+		}
+		else
+		{
+			JumpBufferRemaining = FMath::Max(0.f, JumpBufferRemaining - DeltaSeconds);
+		}
 	}
 }
 
@@ -237,9 +355,10 @@ void ANightSchoolCharacter::SetReading(bool bInReading)
 	bReading = bInReading;
 	if (bReading)
 	{
-		bSprintHeld = false;
+		ResetMovementInput();
+		bHudCursor = false;
 	}
-	SetDocumentInput(bReading || bJournalOpen);
+	SetDocumentInput(bReading || bJournalOpen || bBackpackOpen || bSaveMenuOpen);
 }
 
 void ANightSchoolCharacter::SetPreviewing(bool bInPreview)
@@ -247,7 +366,7 @@ void ANightSchoolCharacter::SetPreviewing(bool bInPreview)
 	bPreviewing = bInPreview;
 	if (bPreviewing)
 	{
-		bSprintHeld = false;
+		ResetMovementInput();
 		bLeanLeft = false;
 		bLeanRight = false;
 		GetCharacterMovement()->StopMovementImmediately();
@@ -257,6 +376,8 @@ void ANightSchoolCharacter::SetPreviewing(bool bInPreview)
 void ANightSchoolCharacter::ApplyResume(const FVector& Location, const FRotator& View, float InBattery, float InStamina, bool bWasCrouched, bool bLightOn)
 {
 	bViewReady = false;
+	LandingDip = 0.f;
+	ResetMovementInput();
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	UCapsuleComponent* Capsule = GetCapsuleComponent();
 	const float CrouchedHalf = Move ? Move->GetCrouchedHalfHeight() : 60.f;
@@ -306,6 +427,7 @@ void ANightSchoolCharacter::ApplyResume(const FVector& Location, const FRotator&
 	{
 		Camera->SetRelativeLocation(FVector(0.f, 0.f, 64.f));
 		Camera->SetWorldRotation(View);
+		Camera->SetFieldOfView(BaseFieldOfView);
 	}
 	if (bWasCrouched)
 	{
@@ -430,6 +552,9 @@ void ANightSchoolCharacter::UpdateLean(float DeltaSeconds)
 	const float Height = bIsCrouched ? 40.f : 60.f;
 	// 射线从胶囊内部发出。肩膀外侧贴墙时会穿进墙里，从那里再探就找不到墙。
 	const FVector Safe = GetActorLocation() + FVector(0.f, 0.f, Height);
+	SmoothedPivotZ = bViewReady ? FMath::FInterpTo(SmoothedPivotZ, Safe.Z, DeltaSeconds, 17.f) : Safe.Z;
+	const double VerticalLag = FMath::Clamp(SmoothedPivotZ - Safe.Z, -12.0, 14.0);
+	LandingDip = FMath::FInterpTo(LandingDip, 0.f, DeltaSeconds, 13.f);
 	const FVector Aim = Safe + Right * (58.f + LeanAlpha * 42.f) + Forward * (FMath::Abs(LeanAlpha) * 14.f);
 	auto PullCamera = [this](const FVector& From, const FVector& To)
 	{
@@ -446,27 +571,27 @@ void ANightSchoolCharacter::UpdateLean(float DeltaSeconds)
 		}
 		return To;
 	};
-	FVector Desired = PullCamera(Safe, Aim - Forward * Arm + FVector(0.f, 0.f, 8.f + FMath::Sin(Time * 2.1f) * Fear01 * 3.2f));
+	FVector Desired = PullCamera(Safe, Aim - Forward * Arm
+		+ FVector(0.f, 0.f, 8.f + VerticalLag + LandingDip + FMath::Sin(Time * 2.1f) * Fear01 * 3.2f));
 	if (FVector::DistSquared(Desired, Safe) < FMath::Square(42.f))
 	{
 		Desired = PullCamera(Safe, Safe - Forward * 28.f + Right * 34.f);
 	}
-	if (!bViewReady)
-	{
-		SmoothedView = Desired;
-		bViewReady = true;
-	}
-	else
-	{
-		const FVector Next = FMath::VInterpTo(SmoothedView, Desired, DeltaSeconds, 8.f);
-		SmoothedView = PullCamera(Safe, Next);
-	}
-	Camera->SetWorldLocation(SmoothedView);
+	// Smooth the shoulder offset, leaving the camera anchored to the player's position and yaw.
+	const FVector DesiredOffset = YawOnly.UnrotateVector(Desired - Safe);
+	const FVector Offset = bViewReady ? FMath::VInterpTo(SmoothedViewOffset, DesiredOffset, DeltaSeconds, 13.f) : DesiredOffset;
+	const FVector CameraLocation = PullCamera(Safe, Safe + YawOnly.RotateVector(Offset));
+	SmoothedViewOffset = YawOnly.UnrotateVector(CameraLocation - Safe);
+	bViewReady = true;
+	Camera->SetWorldLocation(CameraLocation);
+	const float SpeedFraction = FMath::Clamp((GetVelocity().Size2D() - WalkSpeed) / (SprintSpeed - WalkSpeed), 0.0, 1.0);
+	const float FieldOfView = BaseFieldOfView + 3.5f * SpeedFraction * SprintAmount;
+	Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, FieldOfView, DeltaSeconds, 9.f));
 	FRotator View = Control;
 	View.Roll = LeanAlpha * -8.f + FMath::Sin(Time * 1.4f) * Fear01 * 1.6f;
 	Camera->SetWorldRotation(View);
 
-	const bool bShowHead = FVector::Dist(SmoothedView, Safe) > 46.f;
+	const bool bShowHead = FVector::DistSquared(CameraLocation, Safe) > FMath::Square(46.f);
 	UpdateBodyPose(bShowHead);
 	if (StudentBody)
 	{
@@ -521,7 +646,7 @@ void ANightSchoolCharacter::UpdateBodyPose(bool bCameraClear)
 	}
 	else if (bMovingOnFloor)
 	{
-		const bool bRunning = Speed > WalkSpeed + 35.f;
+		const bool bRunning = Speed > WalkSpeed + (CurrentBodyAnimation == BodyRun.Get() ? 18.f : 42.f);
 		Desired = bRunning ? BodyRun.Get() : BodyWalk.Get();
 		Rate = FMath::Clamp(Speed / (bRunning ? 365.f : 180.f), 0.55f, 1.65f);
 	}
@@ -557,10 +682,11 @@ void ANightSchoolCharacter::SetEnded(bool bInEnded)
 {
 	bEnded = bInEnded;
 	SetReading(false);
-	bSprintHeld = false;
+	ResetMovementInput();
 	if (bEnded)
 	{
 		GetCharacterMovement()->DisableMovement();
+		SetDocumentInput(true);
 	}
 }
 
@@ -579,17 +705,27 @@ void ANightSchoolCharacter::EnsureInputAssets()
 
 	MoveAction = NewObject<UInputAction>(this);
 	MoveAction->ValueType = EInputActionValueType::Axis2D;
+	MoveAction->AccumulationBehavior = EInputActionAccumulationBehavior::Cumulative;
 	LookAction = NewObject<UInputAction>(this);
 	LookAction->ValueType = EInputActionValueType::Axis2D;
+	StickLookAction = NewObject<UInputAction>(this);
+	StickLookAction->ValueType = EInputActionValueType::Axis2D;
 	SprintAction = NewObject<UInputAction>(this);
+	GamepadSprintAction = NewObject<UInputAction>(this);
 	CrouchAction = NewObject<UInputAction>(this);
 	InteractAction = NewObject<UInputAction>(this);
 	FlashlightAction = NewObject<UInputAction>(this);
 	CloseAction = NewObject<UInputAction>(this);
 	CloseAction->bTriggerWhenPaused = true;
 	JournalAction = NewObject<UInputAction>(this);
+	BackpackAction = NewObject<UInputAction>(this);
+	HudCursorAction = NewObject<UInputAction>(this);
+	ShowArchiveHintAction = NewObject<UInputAction>(this);
+	DeclineArchiveHintAction = NewObject<UInputAction>(this);
+	LoadCheckpointAction = NewObject<UInputAction>(this);
 	RestartAction = NewObject<UInputAction>(this);
 	JumpAction = NewObject<UInputAction>(this);
+	GamepadJumpAction = NewObject<UInputAction>(this);
 	LeanLeftAction = NewObject<UInputAction>(this);
 	LeanRightAction = NewObject<UInputAction>(this);
 
@@ -598,8 +734,12 @@ void ANightSchoolCharacter::EnsureInputAssets()
 	MapAxisKey(MappingContext, MoveAction, EKeys::S, true, true, this);
 	MapAxisKey(MappingContext, MoveAction, EKeys::D, false, false, this);
 	MapAxisKey(MappingContext, MoveAction, EKeys::A, true, false, this);
-	MapAxisKey(MappingContext, MoveAction, EKeys::Gamepad_LeftY, false, true, this);
-	MapAxisKey(MappingContext, MoveAction, EKeys::Gamepad_LeftX, false, false, this);
+	FEnhancedActionKeyMapping& MoveStick = MappingContext->MapKey(MoveAction, EKeys::Gamepad_Left2D);
+	UInputModifierDeadZone* DeadZone = NewObject<UInputModifierDeadZone>(this);
+	DeadZone->Type = EDeadZoneType::Radial;
+	DeadZone->LowerThreshold = .18f;
+	DeadZone->UpperThreshold = 1.f;
+	MoveStick.Modifiers.Add(DeadZone);
 
 	FEnhancedActionKeyMapping& Mouse = MappingContext->MapKey(LookAction, EKeys::Mouse2D);
 	UInputModifierScalar* Scale = NewObject<UInputModifierScalar>(this);
@@ -611,37 +751,44 @@ void ANightSchoolCharacter::EnsureInputAssets()
 	Mouse.Modifiers.Add(Scale);
 	Mouse.Modifiers.Add(NegateY);
 
-	FEnhancedActionKeyMapping& Stick = MappingContext->MapKey(LookAction, EKeys::Gamepad_Right2D);
-	UInputModifierScalar* StickScale = NewObject<UInputModifierScalar>(this);
-	StickScale->Scalar = FVector(2.4f, 2.4f, 0.f);
-	UInputModifierNegate* StickNegate = NewObject<UInputModifierNegate>(this);
-	StickNegate->bX = false;
-	StickNegate->bY = true;
-	StickNegate->bZ = false;
-	Stick.Modifiers.Add(StickScale);
-	Stick.Modifiers.Add(StickNegate);
+	FEnhancedActionKeyMapping& Stick = MappingContext->MapKey(StickLookAction, EKeys::Gamepad_Right2D);
+	UInputModifierDeadZone* LookDeadZone = NewObject<UInputModifierDeadZone>(this);
+	LookDeadZone->Type = EDeadZoneType::Radial;
+	LookDeadZone->LowerThreshold = .16f;
+	LookDeadZone->UpperThreshold = .98f;
+	Stick.Modifiers.Add(LookDeadZone);
 
 	MappingContext->MapKey(SprintAction, EKeys::LeftShift);
 	MappingContext->MapKey(SprintAction, EKeys::RightShift);
-	MappingContext->MapKey(SprintAction, EKeys::Gamepad_LeftThumbstick);
+	MappingContext->MapKey(GamepadSprintAction, EKeys::Gamepad_LeftThumbstick);
 	MappingContext->MapKey(CrouchAction, EKeys::LeftControl);
 	MappingContext->MapKey(CrouchAction, EKeys::RightControl);
 	MappingContext->MapKey(CrouchAction, EKeys::Gamepad_RightShoulder);
 	MappingContext->MapKey(InteractAction, EKeys::G);
-	MappingContext->MapKey(InteractAction, EKeys::Gamepad_FaceButton_Bottom);
+	MappingContext->MapKey(InteractAction, EKeys::Gamepad_FaceButton_Left);
 	MappingContext->MapKey(FlashlightAction, EKeys::F);
-	MappingContext->MapKey(FlashlightAction, EKeys::Gamepad_FaceButton_Left);
+	MappingContext->MapKey(FlashlightAction, EKeys::Gamepad_FaceButton_Top);
 	MappingContext->MapKey(CloseAction, EKeys::Tab);
 	MappingContext->MapKey(CloseAction, EKeys::Escape);
 	MappingContext->MapKey(CloseAction, EKeys::Gamepad_FaceButton_Right);
 	MappingContext->MapKey(JournalAction, EKeys::J);
 	MappingContext->MapKey(JournalAction, EKeys::Gamepad_Special_Left);
+	MappingContext->MapKey(BackpackAction, EKeys::I);
+	MappingContext->MapKey(BackpackAction, EKeys::Gamepad_RightThumbstick);
+	MappingContext->MapKey(HudCursorAction, EKeys::LeftAlt);
+	MappingContext->MapKey(ShowArchiveHintAction, EKeys::H);
+	MappingContext->MapKey(ShowArchiveHintAction, EKeys::Gamepad_DPad_Up);
+	MappingContext->MapKey(DeclineArchiveHintAction, EKeys::N);
+	MappingContext->MapKey(DeclineArchiveHintAction, EKeys::Gamepad_DPad_Down);
+	MappingContext->MapKey(LoadCheckpointAction, EKeys::L);
+	MappingContext->MapKey(LoadCheckpointAction, EKeys::Gamepad_Special_Right);
 	MappingContext->MapKey(LeanLeftAction, EKeys::Q);
-	MappingContext->MapKey(LeanLeftAction, EKeys::Gamepad_DPad_Left);
+	MappingContext->MapKey(LeanLeftAction, EKeys::Gamepad_LeftTrigger);
 	MappingContext->MapKey(LeanRightAction, EKeys::E);
-	MappingContext->MapKey(LeanRightAction, EKeys::Gamepad_DPad_Right);
+	MappingContext->MapKey(LeanRightAction, EKeys::Gamepad_RightTrigger);
 	MappingContext->MapKey(RestartAction, EKeys::R);
 	MappingContext->MapKey(JumpAction, EKeys::SpaceBar);
+	MappingContext->MapKey(GamepadJumpAction, EKeys::Gamepad_FaceButton_Bottom);
 }
 
 void ANightSchoolCharacter::AddMappingContext()
@@ -672,10 +819,14 @@ void ANightSchoolCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	if (UEnhancedInputComponent* Enhanced = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
 		Enhanced->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ANightSchoolCharacter::Move);
+		Enhanced->BindAction(MoveAction, ETriggerEvent::Completed, this, &ANightSchoolCharacter::MoveStopped);
+		Enhanced->BindAction(MoveAction, ETriggerEvent::Canceled, this, &ANightSchoolCharacter::MoveStopped);
 		Enhanced->BindAction(LookAction, ETriggerEvent::Triggered, this, &ANightSchoolCharacter::Look);
+		Enhanced->BindAction(StickLookAction, ETriggerEvent::Triggered, this, &ANightSchoolCharacter::LookWithStick);
 		Enhanced->BindAction(SprintAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::SprintStarted);
 		Enhanced->BindAction(SprintAction, ETriggerEvent::Completed, this, &ANightSchoolCharacter::SprintStopped);
 		Enhanced->BindAction(SprintAction, ETriggerEvent::Canceled, this, &ANightSchoolCharacter::SprintStopped);
+		Enhanced->BindAction(GamepadSprintAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::ToggleGamepadSprint);
 		Enhanced->BindAction(CrouchAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::CrouchStarted);
 		Enhanced->BindAction(CrouchAction, ETriggerEvent::Completed, this, &ANightSchoolCharacter::CrouchStopped);
 		Enhanced->BindAction(CrouchAction, ETriggerEvent::Canceled, this, &ANightSchoolCharacter::CrouchStopped);
@@ -683,9 +834,18 @@ void ANightSchoolCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 		Enhanced->BindAction(FlashlightAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::ToggleFlashlight);
 		Enhanced->BindAction(CloseAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::CloseReading);
 		Enhanced->BindAction(JournalAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::OpenJournal);
+		Enhanced->BindAction(BackpackAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::OpenBackpack);
+		Enhanced->BindAction(HudCursorAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::ToggleHudCursor);
+		Enhanced->BindAction(ShowArchiveHintAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::AnswerArchiveHint, true);
+		Enhanced->BindAction(DeclineArchiveHintAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::AnswerArchiveHint, false);
+		Enhanced->BindAction(LoadCheckpointAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::LoadCheckpoint);
 		Enhanced->BindAction(RestartAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::RequestRestart);
 		Enhanced->BindAction(JumpAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::TryJump);
-		Enhanced->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
+		Enhanced->BindAction(JumpAction, ETriggerEvent::Completed, this, &ANightSchoolCharacter::JumpReleased);
+		Enhanced->BindAction(JumpAction, ETriggerEvent::Canceled, this, &ANightSchoolCharacter::JumpReleased);
+		Enhanced->BindAction(GamepadJumpAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::GamepadJumpOrRestart);
+		Enhanced->BindAction(GamepadJumpAction, ETriggerEvent::Completed, this, &ANightSchoolCharacter::JumpReleased);
+		Enhanced->BindAction(GamepadJumpAction, ETriggerEvent::Canceled, this, &ANightSchoolCharacter::JumpReleased);
 		Enhanced->BindAction(LeanLeftAction, ETriggerEvent::Started, this, &ANightSchoolCharacter::LeanLeftStarted);
 		Enhanced->BindAction(LeanLeftAction, ETriggerEvent::Completed, this, &ANightSchoolCharacter::LeanLeftStopped);
 		Enhanced->BindAction(LeanLeftAction, ETriggerEvent::Canceled, this, &ANightSchoolCharacter::LeanLeftStopped);
@@ -702,18 +862,23 @@ void ANightSchoolCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 
 void ANightSchoolCharacter::Move(const FInputActionValue& Value)
 {
-	if (bReading || bPreviewing || bEnded || !Controller)
+	if (IsMovementInputBlocked() || !Controller)
 	{
 		return;
 	}
-	const FVector2D Axis = Value.Get<FVector2D>();
-	AddMovementInput(GetActorForwardVector(), Axis.Y);
-	AddMovementInput(GetActorRightVector(), Axis.X);
+	MoveAxis = Value.Get<FVector2D>().GetClampedToMaxSize(1.f);
+	AddMovementInput(GetActorForwardVector(), MoveAxis.Y);
+	AddMovementInput(GetActorRightVector(), MoveAxis.X);
+}
+
+void ANightSchoolCharacter::MoveStopped()
+{
+	MoveAxis = FVector2D::ZeroVector;
 }
 
 void ANightSchoolCharacter::Look(const FInputActionValue& Value)
 {
-	if (!Controller || bPreviewing || bReading || bEnded)
+	if (!Controller || IsMovementInputBlocked() || bHudCursor)
 	{
 		return;
 	}
@@ -725,14 +890,42 @@ void ANightSchoolCharacter::Look(const FInputActionValue& Value)
 	Controller->SetControlRotation(Rot);
 }
 
+void ANightSchoolCharacter::LookWithStick(const FInputActionValue& Value)
+{
+	if (!Controller || IsMovementInputBlocked() || bHudCursor)
+	{
+		return;
+	}
+	const FVector2D Axis = Value.Get<FVector2D>().GetClampedToMaxSize(1.f);
+	const float Magnitude = Axis.Size();
+	if (Magnitude <= UE_SMALL_NUMBER)
+	{
+		return;
+	}
+	SetGamepadInputActive(true);
+	const FVector2D Rate = Axis * FMath::Pow(Magnitude, .60f);
+	const float Delta = GetWorld()->GetDeltaSeconds();
+	FRotator Rotation = Controller->GetControlRotation();
+	Rotation.Yaw += 155.f * Delta * Rate.X;
+	// FSceneViewport flips the incoming right stick Y before passing it to Enhanced Input.
+	Rotation.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Rotation.Pitch) - 105.f * Delta * Rate.Y, -48.f, 28.f);
+	Controller->SetControlRotation(Rotation);
+}
+
 void ANightSchoolCharacter::SprintStarted()
 {
-	bSprintHeld = !bReading && !bPreviewing && !bEnded;
+	bSprintHeld = !IsMovementInputBlocked();
 }
 
 void ANightSchoolCharacter::SprintStopped()
 {
 	bSprintHeld = false;
+}
+
+void ANightSchoolCharacter::ToggleGamepadSprint()
+{
+	SetGamepadInputActive(true);
+	bGamepadSprint = !bGamepadSprint && !IsMovementInputBlocked() && !bIsCrouched && !bExhausted;
 }
 
 void ANightSchoolCharacter::CrouchStarted()
@@ -772,6 +965,16 @@ void ANightSchoolCharacter::ToggleFlashlight()
 
 void ANightSchoolCharacter::CloseReading()
 {
+	if (bSaveMenuOpen)
+	{
+		SetSaveMenuOpen(false);
+		return;
+	}
+	if (bBackpackOpen)
+	{
+		SetBackpackOpen(false);
+		return;
+	}
 	if (bJournalOpen)
 	{
 		SetJournalOpen(false);
@@ -793,32 +996,72 @@ void ANightSchoolCharacter::CloseReading()
 	bReading = false;
 }
 
-void ANightSchoolCharacter::OpenJournal(const FInputActionValue&)
+void ANightSchoolCharacter::OpenJournal()
 {
-	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
-	{
-		bGamepadHints = PC->IsInputKeyDown(EKeys::Gamepad_Special_Left);
-	}
 	SetJournalOpen(true);
 }
 
 void ANightSchoolCharacter::SetJournalOpen(bool bOpen)
 {
+	SetPanelOpen(bJournalOpen, bOpen);
+}
+
+void ANightSchoolCharacter::OpenBackpack()
+{
+	SetBackpackOpen(true);
+}
+
+void ANightSchoolCharacter::SetBackpackOpen(bool bOpen)
+{
+	SetPanelOpen(bBackpackOpen, bOpen);
+}
+
+void ANightSchoolCharacter::ToggleHudCursor()
+{
+	if (!bReading && !bPreviewing && !bEnded && !bJournalOpen && !bBackpackOpen)
+	{
+		bHudCursor = !bHudCursor;
+		bGamepadHints = false;
+		SetDocumentInput(bHudCursor);
+	}
+}
+
+void ANightSchoolCharacter::AnswerArchiveHint(bool bShowHint)
+{
+	if (ANightSchoolDirector* Director = ANightSchoolDirector::Find(GetWorld()))
+	{
+		Director->AnswerArchiveHint(bShowHint);
+	}
+}
+
+void ANightSchoolCharacter::LoadCheckpoint()
+{
+	SetSaveMenuOpen(!bSaveMenuOpen);
+}
+
+void ANightSchoolCharacter::SetSaveMenuOpen(bool bOpen)
+{
+	SetPanelOpen(bSaveMenuOpen, bOpen);
+}
+
+void ANightSchoolCharacter::SetPanelOpen(bool& Panel, bool bOpen)
+{
 	APlayerController* PC = Cast<APlayerController>(GetController());
-	if (!PC || !PC->IsLocalController() || !HudWidget || bJournalOpen == bOpen)
+	if (!PC || !PC->IsLocalController() || !HudWidget || Panel == bOpen)
 	{
 		return;
 	}
 	if (bOpen)
 	{
 		const ANightSchoolDirector* Director = ANightSchoolDirector::Find(GetWorld());
-		if (!Director || bEnded || bReading || bPreviewing || Director->IsNoteOpen() || Director->IsPreviewing()
+		if (!Director || bEnded || bReading || bPreviewing || bJournalOpen || bBackpackOpen || bSaveMenuOpen
+			|| Director->IsNoteOpen() || Director->IsPreviewing()
 			|| UGameplayStatics::IsGamePaused(this) || !UGameplayStatics::SetGamePaused(this, true))
 		{
 			return;
 		}
-		bJournalOpen = true;
-		bSprintHeld = false;
+		Panel = true;
+		ResetMovementInput();
 		bLeanLeft = false;
 		bLeanRight = false;
 		GetCharacterMovement()->StopMovementImmediately();
@@ -826,9 +1069,10 @@ void ANightSchoolCharacter::SetJournalOpen(bool bOpen)
 	}
 	else
 	{
-		bJournalOpen = false;
+		Panel = false;
 		UGameplayStatics::SetGamePaused(this, false);
 	}
+	bHudCursor = false;
 	SetDocumentInput(bOpen);
 }
 
@@ -855,13 +1099,82 @@ void ANightSchoolCharacter::SetDocumentInput(bool bOpen)
 	}
 }
 
-void ANightSchoolCharacter::TryJump()
+void ANightSchoolCharacter::SetGamepadInputActive(bool bActive)
 {
-	if (bPreviewing || bReading || bEnded)
+	if (bGamepadHints == bActive)
 	{
 		return;
 	}
-	Jump();
+	bGamepadHints = bActive;
+	if (!bActive)
+	{
+		bGamepadSprint = false;
+	}
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->bShowMouseCursor = !bActive && (bReading || bJournalOpen || bBackpackOpen || bSaveMenuOpen || bEnded || bHudCursor);
+	}
+}
+
+void ANightSchoolCharacter::GamepadJumpOrRestart()
+{
+	SetGamepadInputActive(true);
+	if (bEnded)
+	{
+		RequestRestart();
+	}
+	else
+	{
+		TryJump();
+	}
+}
+
+void ANightSchoolCharacter::TryJump()
+{
+	const UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (IsMovementInputBlocked() || bIsCrouched || Movement->bWantsToCrouch)
+	{
+		return;
+	}
+	bJumpHeld = true;
+	if (Movement->IsMovingOnGround())
+	{
+		JumpBufferRemaining = 0.f;
+		Jump();
+	}
+	else if (Movement->IsFalling())
+	{
+		JumpBufferRemaining = JumpBufferDuration;
+	}
+}
+
+void ANightSchoolCharacter::JumpReleased()
+{
+	bJumpHeld = false;
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (bCanShortenJump && Movement->IsFalling())
+	{
+		Movement->Velocity.Z = FMath::Min(Movement->Velocity.Z, static_cast<double>(ShortJumpSpeed));
+		bCanShortenJump = false;
+	}
+}
+
+void ANightSchoolCharacter::OnJumped_Implementation()
+{
+	Super::OnJumped_Implementation();
+	bCanShortenJump = true;
+	if (!bJumpHeld)
+	{
+		JumpReleased();
+	}
+}
+
+void ANightSchoolCharacter::Landed(const FHitResult& Hit)
+{
+	const float ImpactSpeed = -GetVelocity().Z;
+	Super::Landed(Hit);
+	bCanShortenJump = false;
+	LandingDip = -FMath::GetMappedRangeValueClamped(FVector2f(175.f, 600.f), FVector2f(0.f, 5.f), ImpactSpeed);
 }
 
 void ANightSchoolCharacter::RequestRestart()
@@ -871,7 +1184,7 @@ void ANightSchoolCharacter::RequestRestart()
 		return;
 	}
 	DetachHud();
-	const FString MapName = GetWorld()->GetOutermost()->GetName();
+	const FString MapName = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
 	UGameplayStatics::OpenLevel(this, FName(*MapName));
 }
 
@@ -888,6 +1201,11 @@ void ANightSchoolCharacter::AttachHud()
 	}
 	HudWidget = MakeNightSchoolHud(this);
 	GEngine->GameViewport->AddViewportWidgetContent(HudWidget.ToSharedRef(), 12);
+	if (FSlateApplication::IsInitialized())
+	{
+		InputDeviceTracker = MakeShared<FNightSchoolInputDeviceTracker>(this, HudWidget);
+		FSlateApplication::Get().RegisterInputPreProcessor(InputDeviceTracker);
+	}
 	bHudAttached = true;
 	FInputModeGameOnly Mode;
 	PlayerController->SetInputMode(Mode);
@@ -896,6 +1214,11 @@ void ANightSchoolCharacter::AttachHud()
 
 void ANightSchoolCharacter::DetachHud()
 {
+	if (InputDeviceTracker && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(InputDeviceTracker);
+	}
+	InputDeviceTracker.Reset();
 	if (HudWidget.IsValid() && GEngine && GEngine->GameViewport)
 	{
 		GEngine->GameViewport->RemoveViewportWidgetContent(HudWidget.ToSharedRef());

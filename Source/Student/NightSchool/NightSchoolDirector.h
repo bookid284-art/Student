@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/SaveGame.h"
 #include "NightSchoolJournal.h"
 #include "NightSchoolTypes.h"
 #include "NightSchoolDirector.generated.h"
@@ -18,7 +19,15 @@ class USoundAttenuation;
 class USoundWave;
 class USpotLightComponent;
 
-/** 第一次走进房间时，镜头要扫过的范围。 */
+enum class ENightArchiveHint : uint8
+{
+	Hidden,
+	Offered,
+	Revealed,
+	Declined
+};
+
+/** 用于识别首次进入的房间，也用于小地图。 */
 struct FNightRoomView
 {
 	FName Id;
@@ -29,130 +38,320 @@ struct FNightRoomView
 };
 
 /** 印台记下的进度。解不开就退回这里，不是另一种结局。 */
+USTRUCT()
 struct FNightSave
 {
+	GENERATED_BODY()
+
+	UPROPERTY()
 	bool bValid = false;
+	UPROPERTY()
 	FVector Location = FVector::ZeroVector;
+	UPROPERTY()
 	FRotator View = FRotator::ZeroRotator;
+	UPROPERTY()
 	float Battery = 100.f;
+	UPROPERTY()
 	float Stamina = 3.6f;
+	UPROPERTY()
 	float Fear = 0.f;
+	UPROPERTY()
 	bool bCrouched = false;
+	UPROPERTY()
 	bool bLightOn = false;
+	UPROPERTY()
 	FString RoomName;
+	UPROPERTY()
 	bool bPhoneRead = false;
+	UPROPERTY()
 	bool bHasEarplugs = false;
+	UPROPERTY()
 	bool bWearingEarplugs = false;
+	UPROPERTY()
 	bool bHasCloth = false;
+	UPROPERTY()
 	bool bCameraCovered = false;
+	UPROPERTY()
 	bool bHallOpen = false;
+	UPROPERTY()
 	bool bHasSoda = false;
+	UPROPERTY()
 	bool bSatAlone = false;
+	UPROPERTY()
 	bool bHasExam = false;
+	UPROPERTY()
 	bool bExamGiven = false;
+	UPROPERTY()
 	bool bOfficeOpen = false;
+	UPROPERTY()
 	bool bTeacherRead = false;
+	UPROPERTY()
 	bool bInfirmaryOpen = false;
+	UPROPERTY()
 	bool bZhouHeard = false;
+	UPROPERTY()
 	bool bLightOpen = false;
+	UPROPERTY()
 	bool bClosetOpen = false;
+	UPROPERTY()
 	bool bGhostsSpawned = false;
+	UPROPERTY()
 	bool bPressureWarned = false;
+	UPROPERTY()
 	bool bDutyA = false;
+	UPROPERTY()
 	bool bDutyB = false;
+	UPROPERTY()
 	bool bDutyC = false;
+	UPROPERTY()
 	bool bCoin = false;
+	UPROPERTY()
 	bool bCoinSpent = false;
+	UPROPERTY()
 	bool bNoteSeat = false;
+	UPROPERTY()
 	bool bNoteHall = false;
+	UPROPERTY()
 	bool bNoteShop = false;
+	UPROPERTY()
 	bool bNoteLocker = false;
+	UPROPERTY()
 	bool bShopOpen = false;
+	UPROPERTY()
 	bool bLedgerHeld = false;
+	UPROPERTY()
 	bool bLedgerPosted = false;
+	UPROPERTY()
 	bool bGradeOpen = false;
+	UPROPERTY()
 	bool bMinSun = false;
+	UPROPERTY()
 	bool bMinLiang = false;
+	UPROPERTY()
 	bool bMinParent = false;
+	UPROPERTY()
 	bool bNoticeA = false;
+	UPROPERTY()
 	bool bNoticeB = false;
+	UPROPERTY()
 	bool bNoticeC = false;
+	UPROPERTY()
 	bool bNoticeD = false;
+	UPROPERTY()
 	bool bNoticeE = false;
+	UPROPERTY()
 	bool bNoticeF = false;
+	UPROPERTY()
 	bool bNoticeG = false;
+	UPROPERTY()
 	bool bNoticeH = false;
+	UPROPERTY()
 	bool bHasPencil = false;
+	UPROPERTY()
 	bool bHasBus = false;
+	UPROPERTY()
 	bool bHasTime = false;
+	UPROPERTY()
 	bool bItemsReturned = false;
+	UPROPERTY()
 	bool bZhouIntro = false;
+	UPROPERTY()
 	bool bComputerOpen = false;
+	UPROPERTY()
 	bool bEssayDorm = false;
+	UPROPERTY()
 	bool bEssayShop = false;
+	UPROPERTY()
 	bool bEssayGrade = false;
+	UPROPERTY()
 	bool bEssaysKept = false;
+	UPROPERTY()
 	bool bShopGhost = false;
+	UPROPERTY()
 	bool bNoticeGhost = false;
+	UPROPERTY()
 	bool bComputerGhost = false;
+	UPROPERTY()
 	bool bShopSodaTaken = false;
+	UPROPERTY()
 	bool bSpareTaken = false;
+	UPROPERTY()
 	bool bCallA = false;
+	UPROPERTY()
 	bool bCallB = false;
+	UPROPERTY()
 	bool bCallC = false;
+	UPROPERTY()
 	bool bClassA = false;
+	UPROPERTY()
 	bool bClassB = false;
+	UPROPERTY()
 	bool bClassC = false;
+	UPROPERTY()
 	bool bReceiptA = false;
+	UPROPERTY()
 	bool bReceiptB = false;
+	UPROPERTY()
 	bool bReceiptC = false;
+	UPROPERTY()
 	bool bDraftA = false;
+	UPROPERTY()
 	bool bDraftB = false;
+	UPROPERTY()
 	bool bDraftC = false;
+	UPROPERTY()
 	bool bChartA = false;
+	UPROPERTY()
 	bool bChartB = false;
+	UPROPERTY()
 	bool bChartC = false;
+	UPROPERTY()
 	bool bSeal1Held = false;
+	UPROPERTY()
 	bool bSeal1Set = false;
+	UPROPERTY()
 	bool bSeal2Held = false;
+	UPROPERTY()
 	bool bSeal2Set = false;
+	UPROPERTY()
 	bool bSeal3Held = false;
+	UPROPERTY()
 	bool bSeal3Set = false;
+	UPROPERTY()
 	bool bSeal4Held = false;
+	UPROPERTY()
 	bool bSeal4Set = false;
+	UPROPERTY()
 	bool bSeal5Held = false;
+	UPROPERTY()
 	bool bSeal5Set = false;
+	UPROPERTY()
 	bool bStoreOpen = false;
+	UPROPERTY()
 	bool bAnnexOpen = false;
+	UPROPERTY()
 	bool bAnnexGhost = false;
+	UPROPERTY()
 	bool bSawSelf = false;
+	UPROPERTY()
 	bool bPuzzle1 = false;
+	UPROPERTY()
 	bool bPuzzle2 = false;
+	UPROPERTY()
 	bool bPuzzle3 = false;
+	UPROPERTY()
 	bool bPuzzle4 = false;
+	UPROPERTY()
 	bool bPuzzle5 = false;
+	UPROPERTY()
 	bool bPuzzle6 = false;
+	UPROPERTY()
 	bool bPuzzle7 = false;
+	UPROPERTY()
 	bool bPuzzle8 = false;
+	UPROPERTY()
 	bool bPuzzle9 = false;
+	UPROPERTY()
 	bool bPuzzle10 = false;
+	UPROPERTY()
 	bool bHasSideKey = false;
+	UPROPERTY()
 	bool bSideOpen = false;
+	UPROPERTY()
 	bool bShedOpen = false;
+	UPROPERTY()
 	bool bReadOpen = false;
+	UPROPERTY()
 	bool bStudyA = false;
+	UPROPERTY()
 	bool bStudyB = false;
+	UPROPERTY()
 	bool bStudyC = false;
+	UPROPERTY()
 	bool bStudyD = false;
+	UPROPERTY()
 	bool bStudyKept = false;
+	UPROPERTY()
 	bool bToolCell = false;
+	UPROPERTY()
 	bool bSouthGhost = false;
+	UPROPERTY()
 	bool bShedGhost = false;
+	UPROPERTY()
 	bool bReadGhost = false;
+	UPROPERTY()
 	TArray<uint8> Consumed;
+	UPROPERTY()
 	TArray<uint8> OpenDoors;
+
+	UPROPERTY()
+	FNightRulesProgress Rules;
+
+	UPROPERTY()
+	TArray<FName> SeenRooms;
+
+	UPROPERTY()
+	TArray<FName> SavedMilestones;
+
+	UPROPERTY()
+	TArray<uint8> DialValues;
+
+	UPROPERTY()
+	bool bArchiveInstructionsRead = false;
+
+	UPROPERTY()
+	FVector LurePoint = FVector::ZeroVector;
+
+	UPROPERTY()
+	float LureTime = 0.f;
+
+	UPROPERTY()
+	float FearLock = 0.f;
 };
+UCLASS()
+class UNightSchoolCheckpoint : public USaveGame
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FNightSave Snapshot;
+};
+
+USTRUCT()
+struct FNightCheckpointRecord
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FNightSave Snapshot;
+
+	UPROPERTY()
+	FDateTime SavedAt;
+
+	UPROPERTY()
+	int32 Chapter = 1;
+
+	UPROPERTY()
+	bool bManual = false;
+};
+
+UCLASS()
+class UNightSchoolCheckpointArchive : public USaveGame
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	int32 Revision = 0;
+
+	UPROPERTY()
+	TArray<FNightCheckpointRecord> Records;
+};
+
 class UAudioComponent;
+class UNiagaraSystem;
+class UPointLightComponent;
 class USceneComponent;
 class USoundWaveProcedural;
 class UStaticMeshComponent;
@@ -182,6 +381,7 @@ public:
 	bool GetLurePoint(const FBox& Room, FVector& OutPoint) const;
 	const FString& GetNoteTitle() const { return NoteTitle; }
 	const FString& GetNoteBody() const { return NoteBody; }
+	ENightIllustration GetNoteIllustration() const { return NoteIllustration; }
 	const FString& GetStatusLine() const { return StatusLine; }
 	const FString& GetEndingTitle() const { return EndingTitle; }
 	const FString& GetEndingBody() const { return EndingBody; }
@@ -191,8 +391,19 @@ public:
 	void GetJournalRooms(TArray<FNightSchoolJournalRoom>& Rooms) const;
 	TOptional<FNightSchoolJournalStep> GetTimedObjective() const;
 	int32 GetPuzzleSecondsLeft() const { return ActivePuzzle < 0 ? -1 : FMath::CeilToInt(PuzzleTime); }
-	FString GetPreviewLine() const;
-	FString GetItemsLine() const;
+	ENightArchiveHint GetArchiveHint() const { return ActivePuzzle == 0 ? ArchiveHint : ENightArchiveHint::Hidden; }
+	void AnswerArchiveHint(bool bShowHint);
+	void BuildBackpack(TArray<FNightSchoolBagItem>& Items) const;
+	void ToggleEarplugs();
+	UFUNCTION(BlueprintCallable, Category = "Night School|Inventory")
+	bool UseRulesBattery();
+	bool IsInsideRulesQuest() const;
+	FName GetActiveRulesJournal() const;
+	int32 GetRulesHoldSeconds() const;
+	const TArray<FNightCheckpointRecord>& GetCheckpointRecords() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Night School|Checkpoint")
+	bool LoadCheckpointAt(int32 Index);
 	int32 GetChapterIndex() const;
 
 	static ANightSchoolDirector* Find(UWorld* World);
@@ -206,17 +417,36 @@ private:
 	TObjectPtr<UMaterialInterface> WornTerrazzo;
 
 	UPROPERTY()
+	TObjectPtr<UMaterialInterface> WornTimber;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> RoundedWall;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> RoundedTable;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> SchoolSeat;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> SchoolBackrest;
+
+	UPROPERTY()
 	TObjectPtr<UStaticMesh> SelfModel;
 
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> SelfRig;
 
-	UStaticMeshComponent* AddBox(const FVector& Center, const FVector& Size, const FLinearColor& Color, bool bShadow, bool bCollision, UMaterialInterface* Surface = nullptr);
+	UStaticMeshComponent* AddBox(const FVector& Center, const FVector& Size, const FLinearColor& Color, bool bShadow,
+		bool bCollision, UMaterialInterface* Surface = nullptr, UStaticMesh* Shape = nullptr);
 	void AddSphere(const FVector& Center, float Radius, const FLinearColor& Color, bool bCollision);
-	void AddCylinder(const FVector& Center, float Radius, float Height, const FRotator& Rotation, const FLinearColor& Color, bool bCollision);
+	void AddCylinder(const FVector& Center, float Radius, float Height, const FRotator& Rotation, const FLinearColor& Color,
+		bool bCollision, UMaterialInterface* Surface = nullptr);
 	void AddLabel(const FVector& Location, float Yaw, const FString& Text, float WorldSize, const FColor& Color);
+	void AddWorldText(const FVector& Location, float Yaw, const TCHAR* Text, FVector2D Size, float FontCm, FColor Color);
 	void AddLantern(float X, float Y, float Z, float Intensity, bool bCalm, bool bPracticalOnly = false, int32 Floor = 0);
 	void AddWorktable(const FVector& Top, float Width, float Depth, const FLinearColor& Color);
+	void AddSchoolChair(const FVector& Floor, float Yaw, float SeatHeight, float Width, const FLinearColor& Wood);
 	void AddSprite(const FVector& Location, float Yaw, UTexture2D* Texture, float WidthCm, float HeightCm);
 	ANightSchoolProp* SpawnProp(ENightPropId Id, const FVector& Location, const FVector& Extent, const FLinearColor& Color, const FText& Prompt, const FVector& Slide, float LabelYaw, const FString& Label);
 	ANightSchoolApparition* SpawnGhost(const FBox& Room, const TArray<FVector>& Points, const FString& Glyph);
@@ -236,6 +466,36 @@ private:
 	void SpawnShedGhost();
 	void SpawnReadGhost();
 	void BuildSideMap();
+	void BuildRulesQuest();
+	void BuildAnnexRulesRooms();
+	bool HandleRulesProp(ANightSchoolProp& Prop);
+	bool HandleAnnexRulesProp(ANightSchoolProp& Prop);
+	void TickRulesQuest(float DeltaSeconds);
+	void TickAnnexRulesRooms();
+	void RefreshRulesQuest();
+	void RefreshAnnexRulesRooms();
+	void AddRulesJournal(TArray<FNightSchoolJournalEntry>& Entries) const;
+	void AddAnnexRulesJournal(TArray<FNightSchoolJournalEntry>& Entries) const;
+	void PlayRulesShelfSound(bool bUnlocked, const FVector& Location) const;
+	FNightRulesProgress Rules;
+
+	UPROPERTY()
+	TArray<TObjectPtr<ANightSchoolProp>> RulesBooks;
+
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> RulesBedLight;
+
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> RulesEmergencyLight;
+
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> RulesEntryLight;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> RulesMirrorEyes;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> AnnexWashReflection;
 	void TryOpenReadingRoom();
 	int32 StudyCount() const;
 	int32 DutyCount() const;
@@ -258,12 +518,19 @@ private:
 	void BeginRoomPreview(FNightRoomView& Room);
 	void BuildCheckpoints();
 	void EnsureOpeningCheckpoint();
+	void LoadCheckpointArchive();
+	bool RecordCheckpoint(bool bManual);
+	void RequestAutoCheckpoint(FName Milestone, const TCHAR* Label);
+	void TickAutoCheckpoint();
+	void RecoverCheckpoint(const TCHAR* Reason);
 	void CaptureCheckpoint(const FString& RoomName, const FVector& Location);
 	void RestoreCheckpoint();
 	void TickPuzzle(float DeltaSeconds);
 	void UseInkPad(ANightSchoolProp* Prop);
 	void UseDial(ANightSchoolProp* Prop);
 	void UseDialConfirm(ANightSchoolProp* Prop);
+	void ReadArchiveInstructions();
+	void RefreshArchiveConfirmPrompt();
 	bool PuzzleReady(int32 Index) const;
 	bool IsPuzzleDone(int32 Index) const;
 	void SetPuzzleDone(int32 Index);
@@ -275,7 +542,7 @@ private:
 	void RebuildGhosts(bool bHall, bool bShop, bool bNotice, bool bComputer, bool bAnnex, bool bSouth, bool bShed, bool bRead);
 	const TCHAR* PuzzleLockedText(int32 Index) const;
 
-	void ShowNote(const TCHAR* InTitle, const TCHAR* InBody);
+	void ShowNote(const TCHAR* InTitle, const TCHAR* InBody, ENightIllustration Illustration = ENightIllustration::None);
 	void ShowStatus(const FString& Line, float Seconds);
 	void TriggerEnding(ENightEnding Ending);
 	ANightSchoolCharacter* Player() const;
@@ -301,6 +568,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> DormAnnouncement;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> DormRulesPrint;
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> DormEntranceSign;
@@ -366,6 +636,7 @@ private:
 
 	FString NoteTitle;
 	FString NoteBody;
+	ENightIllustration NoteIllustration = ENightIllustration::None;
 	FString StatusLine;
 	FString EndingTitle;
 	FString EndingBody;
@@ -493,8 +764,17 @@ private:
 	bool bReadGhost = false;
 
 	FNightSave Checkpoint;
+	UPROPERTY()
+	TObjectPtr<UNightSchoolCheckpointArchive> CheckpointArchive;
+
+	TArray<FName> SavedMilestones;
+	FName PendingAutoCheckpoint;
+	FString PendingAutoLabel;
+	float CheckpointRecoveryGrace = 0.f;
 	int32 ActivePuzzle = -1;
 	float PuzzleTime = 0.f;
+	ENightArchiveHint ArchiveHint = ENightArchiveHint::Hidden;
+	bool bArchiveInstructionsRead = false;
 	int32 Dials[10][3] = {};
 
 	UPROPERTY()
@@ -504,7 +784,6 @@ private:
 	TArray<FVector> PreviewPoints;
 	TArray<FVector> PreviewLookPoints;
 	FVector PreviewLook = FVector::ZeroVector;
-	FString PreviewCaption;
 	float PreviewTime = 0.f;
 	float PreviewDuration = 1.f;
 	float PreviewReturnLeft = 0.f;

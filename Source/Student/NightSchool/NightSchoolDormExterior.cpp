@@ -113,7 +113,7 @@ void ANightSchoolDirector::BuildDormExterior()
 	for (const FBox2D& Slab : Paving)
 	{
 		UStaticMeshComponent* Pavers = Block(FVector(Slab.GetCenter(), 41.2f), FVector(Slab.GetSize(), 2.4f),
-			Soot, false, DormExteriorTile);
+			Soot, false, WornTerrazzo ? WornTerrazzo.Get() : DormExteriorTile.Get());
 		if (Pavers)
 		{
 			Pavers->ComponentTags.Add(TEXT("DormCourtyardPavers"));
@@ -212,11 +212,14 @@ void ANightSchoolDirector::BuildDormExterior()
 		Print->SetWorldScale3D(FVector(Width / 100.f, Height / 100.f, 1.f));
 	};
 	Plate(TEXT("DormSignInPrint"), FVector(330.f, SignInY, 171.f), 119.f, 88.f, DormSignIn);
-	Plate(TEXT("DormAnnouncementPrint"), FVector(330.f, AnnouncementY, 171.f), 119.f, 88.f, DormAnnouncement);
+	const float AnnouncementWidth = DormRulesPrint ? 81.f : 119.f;
+	const float AnnouncementHeight = DormRulesPrint ? 106.f : 88.f;
+	Plate(TEXT("DormAnnouncementPrint"), FVector(330.f, AnnouncementY, 171.f), AnnouncementWidth, AnnouncementHeight,
+		DormRulesPrint ? DormRulesPrint.Get() : DormAnnouncement.Get());
 	Plate(TEXT("DormBuildingPlaque"), FVector(436.f, Entrance, 311.f), 133.f, 27.f, DormEntranceSign);
 	SpawnProp(ENightPropId::DormSignIn, W(327.f, SignInY, 171.f), FVector(2.f, 59.f, 44.f), Soot,
 		FText::FromString(TEXT("查看宿舍签到表")), FVector::ZeroVector, 0.f, FString());
-	SpawnProp(ENightPropId::DormAnnouncement, W(327.f, AnnouncementY, 171.f), FVector(2.f, 59.f, 44.f), Soot,
+	SpawnProp(ENightPropId::DormAnnouncement, W(327.f, AnnouncementY, 171.f), FVector(2.f, AnnouncementWidth * .5f, AnnouncementHeight * .5f), Soot,
 		FText::FromString(TEXT("阅读宿舍公告")), FVector::ZeroVector, 0.f, FString());
 
 	// Two roadside pools leave the railings, trees, and the far end of the court in shadow.

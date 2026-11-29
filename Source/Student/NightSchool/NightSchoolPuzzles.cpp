@@ -2,6 +2,8 @@
 
 #include "Components/PrimitiveComponent.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "NightSchool/NightSchoolApparition.h"
 #include "NightSchool/NightSchoolCharacter.h"
 #include "NightSchool/NightSchoolLayout.h"
@@ -23,6 +25,8 @@ namespace
 	};
 	const float PuzzleLimit = 80.f;
 	const TCHAR* Knobs[] = {TEXT("甲"), TEXT("乙"), TEXT("丙")};
+	const TCHAR* LegacyCheckpointSlot = TEXT("NightSchoolCheckpoint_v1");
+	const TCHAR* CheckpointSlots[] = {TEXT("NightSchoolArchive_A"), TEXT("NightSchoolArchive_B")};
 
 	bool ParsePuzzleMark(const FString& Mark, int32& OutIndex, int32* OutSlot)
 	{
@@ -62,7 +66,9 @@ namespace
 
 	bool IsSharedProp(ENightPropId Id)
 	{
-		return Id == ENightPropId::InkPad || Id == ENightPropId::Dial || Id == ENightPropId::DialConfirm;
+		return Id == ENightPropId::InkPad || Id == ENightPropId::Dial || Id == ENightPropId::DialConfirm
+			|| Id == ENightPropId::RulesShelf || Id == ENightPropId::RulesDoor
+			|| Id == ENightPropId::StudyAnnexDoor || Id == ENightPropId::WashAnnexDoor;
 	}
 }
 
@@ -136,13 +142,13 @@ const TCHAR* ANightSchoolDirector::PuzzleLockedText(int32 Index) const
 {
 	switch (Index)
 	{
-	case 0: return TEXT("三页通话还没读完。环先别转。");
+	case 0: return TEXT("先核对档案室里的三份记录。档案柜的操作便签贴在南墙上。");
 	case 1: return TEXT("第一章的章还没按上。教室的环先别转。");
 	case 2: return TEXT("卷帘还关着。这组环在小卖部里面。");
 	case 3: return TEXT("三页批注还没看完，或者门还关着。钟先别拨。");
 	case 4: return TEXT("长榜的门还关着。");
 	case 5: return TEXT("病历和托盘还没做完。药柜先别转。");
-	case 6: return TEXT("先看过那只手机。铁盒的环先别转。");
+	case 6: return TEXT("先读 203 桌上的晚归转告，再转铁盒的环。");
 	case 7: return TEXT("第三章的章还没盖，或者卷子还没拿。走廊的环先别转。");
 	case 8: return TEXT("校医室还没开。车棚的环先别转。甲在二楼 203，乙在三楼长榜，丙在一楼校医室。");
 	default: return TEXT("现在还转不了。");
@@ -274,6 +280,28 @@ void ANightSchoolDirector::CaptureCheckpoint(const FString& RoomName, const FVec
 	Checkpoint.bSouthGhost = bSouthGhost;
 	Checkpoint.bShedGhost = bShedGhost;
 	Checkpoint.bReadGhost = bReadGhost;
+	Checkpoint.Rules = Rules;
+	Checkpoint.bArchiveInstructionsRead = bArchiveInstructionsRead;
+	Checkpoint.SavedMilestones = SavedMilestones;
+	Checkpoint.LurePoint = LurePoint;
+	Checkpoint.LureTime = LureTime;
+	Checkpoint.FearLock = FearLock;
+	Checkpoint.SeenRooms.Reset();
+	for (const FNightRoomView& Room : RoomViews)
+	{
+		if (Room.bSeen)
+		{
+			Checkpoint.SeenRooms.Add(Room.Id);
+		}
+	}
+	Checkpoint.DialValues.Reset();
+	for (const auto& Row : Dials)
+	{
+		for (int32 Value : Row)
+		{
+			Checkpoint.DialValues.Add(static_cast<uint8>(Value));
+		}
+	}
 	Checkpoint.Consumed.Reset();
 	Checkpoint.OpenDoors.Reset();
 	for (ANightSchoolProp* Prop : Props)
@@ -412,13 +440,30 @@ void ANightSchoolDirector::RestoreCheckpoint()
 	bSouthGhost = Checkpoint.bSouthGhost;
 	bShedGhost = Checkpoint.bShedGhost;
 	bReadGhost = Checkpoint.bReadGhost;
-	Fear = Checkpoint.Fear;
-	FearLock = 0.f;
-	LureTime = 0.f;
+	Rules = Checkpoint.Rules;
+	bArchiveInstructionsRead = Checkpoint.bArchiveInstructionsRead;
+	SavedMilestones = Checkpoint.SavedMilestones;
+	PendingAutoCheckpoint = NAME_None;
+	PendingAutoLabel.Reset();
+	for (FNightRoomView& Room : RoomViews)
+	{
+		Room.bSeen = Checkpoint.SeenRooms.Contains(Room.Id);
+	}
+	Fear = FMath::Clamp(Checkpoint.Fear, 0.f, 99.f);
+	FearLock = Checkpoint.FearLock;
+	LurePoint = Checkpoint.LurePoint;
+	LureTime = Checkpoint.LureTime;
 	bNoteOpen = false;
 	ActivePuzzle = -1;
 	PuzzleTime = 0.f;
 	FMemory::Memzero(Dials, sizeof(Dials));
+	if (Checkpoint.DialValues.Num() == 30)
+	{
+		for (int32 Index = 0; Index < 30; ++Index)
+		{
+			Dials[Index / 3][Index % 3] = FMath::Min<int32>(Checkpoint.DialValues[Index], 9);
+		}
+	}
 
 	for (ANightSchoolProp* Prop : Props)
 	{
@@ -432,7 +477,7 @@ void ANightSchoolDirector::RestoreCheckpoint()
 			int32 Slot = 0;
 			if (ParsePuzzleMark(Prop->GetMarker().ToString(), Puzzle, &Slot))
 			{
-				Prop->SetPrompt(FText::FromString(FString::Printf(TEXT("转动%s环"), Knobs[Slot])));
+				Prop->SetPrompt(FText::FromString(FString::Printf(TEXT("%s环  %d"), Knobs[Slot], Dials[Puzzle][Slot])));
 			}
 			continue;
 		}
@@ -450,7 +495,7 @@ void ANightSchoolDirector::RestoreCheckpoint()
 					Prop->OpenDoor();
 				}
 			}
-			else if (Prop->IsDoorOpen())
+			else
 			{
 				Prop->CloseDoor();
 			}
@@ -469,6 +514,9 @@ void ANightSchoolDirector::RestoreCheckpoint()
 	}
 
 	RefreshEarplugPrompt();
+	RefreshArchiveConfirmPrompt();
+	RefreshRulesQuest();
+	RefreshAnnexRulesRooms();
 	if (ANightSchoolProp* ZhouProp = FindProp(ENightPropId::Zhou))
 	{
 		if (bZhouHeard)
@@ -514,7 +562,12 @@ void ANightSchoolDirector::EnsureOpeningCheckpoint()
 	}
 	if (ANightSchoolCharacter* Current = Player())
 	{
+		LoadCheckpointArchive();
 		CaptureCheckpoint(TEXT("宿舍楼外"), Current->GetActorLocation());
+		if (CheckpointArchive->Records.IsEmpty())
+		{
+			RecordCheckpoint(false);
+		}
 	}
 }
 
@@ -534,8 +587,165 @@ void ANightSchoolDirector::UseInkPad(ANightSchoolProp* Prop)
 	{
 		return;
 	}
+	LoadCheckpointArchive();
 	CaptureCheckpoint(Prop->GetMarker().ToString(), Current->GetActorLocation());
-	ShowStatus(FString::Printf(TEXT("%s的印台记下了。解不开的时候，从这里再来。"), *Prop->GetMarker().ToString()), 4.2f);
+	const bool bPersisted = RecordCheckpoint(true);
+	ShowStatus(bPersisted
+		? FString::Printf(TEXT("已在%s存档。按 L 查看存档列表。"), *Checkpoint.RoomName)
+		: FString(TEXT("印台已记下本次进度，但写入本机存档失败。")), 4.2f);
+}
+
+void ANightSchoolDirector::LoadCheckpointArchive()
+{
+	if (CheckpointArchive)
+	{
+		return;
+	}
+	for (const TCHAR* Slot : CheckpointSlots)
+	{
+		if (!UGameplayStatics::DoesSaveGameExist(Slot, 0))
+		{
+			continue;
+		}
+		UNightSchoolCheckpointArchive* Archive = Cast<UNightSchoolCheckpointArchive>(
+			UGameplayStatics::LoadGameFromSlot(Slot, 0));
+		if (!Archive)
+		{
+			continue;
+		}
+		Archive->Records.RemoveAll([](const FNightCheckpointRecord& Record)
+		{
+			return !Record.Snapshot.bValid || Record.Snapshot.Location.ContainsNaN();
+		});
+		if (!Archive->Records.IsEmpty() && (!CheckpointArchive || Archive->Revision > CheckpointArchive->Revision))
+		{
+			CheckpointArchive = Archive;
+		}
+	}
+	if (!CheckpointArchive)
+	{
+		CheckpointArchive = NewObject<UNightSchoolCheckpointArchive>(this);
+		if (UGameplayStatics::DoesSaveGameExist(LegacyCheckpointSlot, 0))
+		{
+			const UNightSchoolCheckpoint* Legacy = Cast<UNightSchoolCheckpoint>(
+				UGameplayStatics::LoadGameFromSlot(LegacyCheckpointSlot, 0));
+			if (Legacy && Legacy->Snapshot.bValid && !Legacy->Snapshot.Location.ContainsNaN())
+			{
+				const FNightSave& Snapshot = Legacy->Snapshot;
+				const int32 Chapter = Snapshot.bSeal5Set ? 6 : Snapshot.bSeal4Set ? 5 : Snapshot.bSeal3Set ? 4
+					: Snapshot.bSeal2Set ? 3 : Snapshot.bSeal1Set ? 2 : 1;
+				CheckpointArchive->Records.Add({Snapshot, FDateTime(), Chapter, true});
+			}
+		}
+	}
+}
+
+const TArray<FNightCheckpointRecord>& ANightSchoolDirector::GetCheckpointRecords() const
+{
+	static const TArray<FNightCheckpointRecord> Empty;
+	return CheckpointArchive ? CheckpointArchive->Records : Empty;
+}
+
+bool ANightSchoolDirector::RecordCheckpoint(bool bManual)
+{
+	TArray<FNightCheckpointRecord>& Records = CheckpointArchive->Records;
+	Records.Insert({Checkpoint, FDateTime::Now(), GetChapterIndex(), bManual}, 0);
+	int32 AutoCount = 0;
+	for (int32 Index = 0; Index < Records.Num();)
+	{
+		if (!Records[Index].bManual && ++AutoCount > 16)
+		{
+			Records.RemoveAt(Index);
+		}
+		else
+		{
+			++Index;
+		}
+	}
+	const int32 PreviousRevision = CheckpointArchive->Revision++;
+	const bool bSaved = UGameplayStatics::SaveGameToSlot(
+		CheckpointArchive, CheckpointSlots[CheckpointArchive->Revision % UE_ARRAY_COUNT(CheckpointSlots)], 0);
+	if (!bSaved)
+	{
+		CheckpointArchive->Revision = PreviousRevision;
+	}
+	return bSaved;
+}
+
+bool ANightSchoolDirector::LoadCheckpointAt(int32 Index)
+{
+	if (IsEnding() || bPreviewing || bNoteOpen || !CheckpointArchive || !CheckpointArchive->Records.IsValidIndex(Index))
+	{
+		return false;
+	}
+	Checkpoint = CheckpointArchive->Records[Index].Snapshot;
+	RestoreCheckpoint();
+	CheckpointRecoveryGrace = 2.f;
+	ShowStatus(FString::Printf(TEXT("已读取%s的存档。"), *Checkpoint.RoomName), 4.f);
+	return true;
+}
+
+void ANightSchoolDirector::RequestAutoCheckpoint(FName Milestone, const TCHAR* Label)
+{
+	if (!SavedMilestones.Contains(Milestone))
+	{
+		PendingAutoCheckpoint = Milestone;
+		PendingAutoLabel = Label;
+	}
+}
+
+void ANightSchoolDirector::TickAutoCheckpoint()
+{
+	if (PendingAutoCheckpoint.IsNone() || bPreviewing || bNoteOpen || IsEnding() || IsPuzzleActive() || Fear >= 75.f)
+	{
+		return;
+	}
+	const ANightSchoolCharacter* Current = Player();
+	if (!Current || !Current->GetCharacterMovement()->IsMovingOnGround())
+	{
+		return;
+	}
+	LoadCheckpointArchive();
+	SavedMilestones.AddUnique(PendingAutoCheckpoint);
+	CaptureCheckpoint(PendingAutoLabel, Current->GetActorLocation());
+	PendingAutoCheckpoint = NAME_None;
+	PendingAutoLabel.Reset();
+	RecordCheckpoint(false);
+}
+
+void ANightSchoolDirector::RecoverCheckpoint(const TCHAR* Reason)
+{
+	RestoreCheckpoint();
+	CheckpointRecoveryGrace = 4.f;
+	ShowStatus(FString::Printf(TEXT("%s。已返回存档「%s」。"), Reason, *Checkpoint.RoomName), 5.f);
+}
+
+void ANightSchoolDirector::ReadArchiveInstructions()
+{
+	bArchiveInstructionsRead = true;
+	const int32* Code = PuzzleCode[0];
+	const FString Instructions = FString::Printf(
+		TEXT("本柜装了三只编号环。记好下面这组编号，再到屋子中间按确认台启动。按下去之后，档案室里会有人走动。\n\n甲 %d　　乙 %d　　丙 %d\n\n启动后有 80 秒。按交互键，每次把对应的环拨大一格，数字到 9 后回到 0。三只环都对上，再按一次确认台。\n\n开柜前，可以先在本室的红印台记下进度。——老吴"),
+		Code[0], Code[1], Code[2]);
+	ShowNote(TEXT("档案柜操作便签"), *Instructions);
+}
+
+void ANightSchoolDirector::RefreshArchiveConfirmPrompt()
+{
+	if (ANightSchoolProp* Plate = FindMarked(TEXT("P1OK")))
+	{
+		const TCHAR* Prompt = bPuzzle1 ? TEXT("档案柜已打开")
+			: ActivePuzzle == 0 ? TEXT("确认三环") : TEXT("开始解谜（80 秒）");
+		Plate->SetPrompt(FText::FromString(Prompt));
+	}
+}
+
+void ANightSchoolDirector::AnswerArchiveHint(bool bShowHint)
+{
+	if (GetArchiveHint() == ENightArchiveHint::Offered && !bNoteOpen && !bPreviewing && !IsEnding())
+	{
+		ArchiveHint = bShowHint ? ENightArchiveHint::Revealed : ENightArchiveHint::Declined;
+	}
 }
 
 void ANightSchoolDirector::BeginPuzzle(int32 Index)
@@ -546,8 +756,17 @@ void ANightSchoolDirector::BeginPuzzle(int32 Index)
 	}
 	ActivePuzzle = Index;
 	PuzzleTime = PuzzleLimit;
+	ArchiveHint = ENightArchiveHint::Hidden;
 	SpawnPuzzleChaser(Index);
-	ShowStatus(TEXT("八十秒。数字写在墙上。它们已经在走。"), 4.2f);
+	if (Index == 0)
+	{
+		RefreshArchiveConfirmPrompt();
+		ShowStatus(TEXT("八十秒。拨好甲、乙、丙，再到确认台提交。"), 4.2f);
+	}
+	else
+	{
+		ShowStatus(TEXT("八十秒。数字写在墙上。它们已经在走。"), 4.2f);
+	}
 }
 
 void ANightSchoolDirector::FinishPuzzle(int32 Index)
@@ -556,6 +775,11 @@ void ANightSchoolDirector::FinishPuzzle(int32 Index)
 	ActivePuzzle = -1;
 	PuzzleTime = 0.f;
 	ClearPuzzleChaser();
+	if (Index == 0)
+	{
+		RefreshArchiveConfirmPrompt();
+		RequestAutoCheckpoint(TEXT("ArchiveSolved"), TEXT("档案柜已打开"));
+	}
 	if (Index == 8)
 	{
 		TryOpenReadingRoom();
@@ -567,10 +791,7 @@ void ANightSchoolDirector::FinishPuzzle(int32 Index)
 
 void ANightSchoolDirector::FailPuzzle()
 {
-	ActivePuzzle = -1;
-	PuzzleTime = 0.f;
-	RestoreCheckpoint();
-	ShowStatus(TEXT("八十秒到了。没能拨完，你被退回上一个印台。"), 5.5f);
+	RecoverCheckpoint(TEXT("解谜时间到"));
 }
 
 void ANightSchoolDirector::TickPuzzle(float DeltaSeconds)
@@ -583,6 +804,10 @@ void ANightSchoolDirector::TickPuzzle(float DeltaSeconds)
 	if (PuzzleTime <= 0.f)
 	{
 		FailPuzzle();
+	}
+	else if (ActivePuzzle == 0 && PuzzleTime <= PuzzleLimit * .5f && ArchiveHint == ENightArchiveHint::Hidden)
+	{
+		ArchiveHint = ENightArchiveHint::Offered;
 	}
 }
 
@@ -606,12 +831,17 @@ void ANightSchoolDirector::UseDial(ANightSchoolProp* Prop)
 	}
 	if (!PuzzleReady(Index))
 	{
-		ShowNote(TEXT("环"), PuzzleLockedText(Index));
+		ShowStatus(PuzzleLockedText(Index), 3.8f);
 		return;
 	}
 	if (ActivePuzzle >= 0 && ActivePuzzle != Index)
 	{
 		ShowStatus(TEXT("眼前这组还没拨完。"), 2.4f);
+		return;
+	}
+	if (Index == 0 && ActivePuzzle != 0)
+	{
+		ShowStatus(TEXT("先看档案室南墙的便签。准备好后，按中间的确认台开始计时。"), 4.2f);
 		return;
 	}
 	BeginPuzzle(Index);
@@ -638,12 +868,17 @@ void ANightSchoolDirector::UseDialConfirm(ANightSchoolProp* Prop)
 	}
 	if (!PuzzleReady(Index))
 	{
-		ShowNote(TEXT("环"), PuzzleLockedText(Index));
+		ShowStatus(PuzzleLockedText(Index), 3.8f);
 		return;
 	}
 	if (ActivePuzzle >= 0 && ActivePuzzle != Index)
 	{
 		ShowStatus(TEXT("眼前这组还没拨完。"), 2.4f);
+		return;
+	}
+	if (Index == 0 && ActivePuzzle != 0)
+	{
+		BeginPuzzle(Index);
 		return;
 	}
 	BeginPuzzle(Index);
@@ -840,12 +1075,14 @@ void ANightSchoolDirector::BuildCheckpoints()
 		const FString Note = Slot == INDEX_NONE
 			? FString::Printf(TEXT("甲  %d       乙  %d       丙  %d"), Code[0], Code[1], Code[2])
 			: FString::Printf(TEXT("%s  %d"), Indices[Slot], Code[Slot]);
+		const bool bArchive = Puzzle == 1;
 		ANightSchoolProp* Sign = SpawnProp(ENightPropId::DialClue, At(Place, X, Y, 168.f), FVector(3.f, 24.f, 13.f),
-			FLinearColor(.42f, .36f, .24f), FText::FromString(TEXT("查看数字线索")), FVector::ZeroVector, 0.f, FString());
+			FLinearColor(.42f, .36f, .24f), FText::FromString(bArchive ? TEXT("读档案柜操作便签") : TEXT("查看数字线索")),
+			FVector::ZeroVector, 0.f, FString());
 		if (Sign)
 		{
 			Sign->SetActorRotation(FRotator(0.f, Yaw, 0.f));
-			Sign->SetMarker(FName(*Note));
+			Sign->SetMarker(bArchive ? FName(TEXT("P1Clue")) : FName(*Note));
 			if (UPrimitiveComponent* Hit = Cast<UPrimitiveComponent>(Sign->GetRootComponent()))
 			{
 				Hit->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -859,7 +1096,7 @@ void ANightSchoolDirector::BuildCheckpoints()
 	Pad(-600.f, 480.f, TEXT("二楼 203"), Dorm);
 	Pad(-500.f, -1100.f, TEXT("值班室"));
 	Pad(120.f, -900.f, TEXT("洗衣间"));
-	Pad(-2000.f, -1000.f, TEXT("通话间"));
+	Pad(-2000.f, -1000.f, TEXT("档案室"));
 	Pad(-500.f, 1050.f, TEXT("储物柜"));
 	Pad(-160.f, 400.f, TEXT("走廊"));
 	Pad(400.f, 600.f, TEXT("教室"));
@@ -878,7 +1115,9 @@ void ANightSchoolDirector::BuildCheckpoints()
 	Wheel(-1500.f, -1200.f, TEXT("P1B"), TEXT("乙"));
 	Wheel(-2000.f, -1100.f, TEXT("P1C"), TEXT("丙"));
 	Plate(-1750.f, -1150.f, TEXT("P1OK"));
+	RefreshArchiveConfirmPrompt();
 	Clue(-1700.f, -1383.f, 90.f, 1);
+	AddLabel(W(-1700.f, -1377.f, 191.f), 90.f, TEXT("操作便签"), 12.f, FColor(210, 200, 170));
 
 	Wheel(550.f, 650.f, TEXT("P2A"), TEXT("甲"));
 	Wheel(560.f, 100.f, TEXT("P2B"), TEXT("乙"));

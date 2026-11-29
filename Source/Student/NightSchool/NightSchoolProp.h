@@ -7,6 +7,7 @@
 #include "NightSchoolProp.generated.h"
 
 class UBoxComponent;
+class UMaterialInterface;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -38,13 +39,17 @@ public:
 
 private:
 	void BuildDoorHardware(const FVector& Extent);
-	void SetEntrancePose(float Progress);
+	bool IsSwingDoor() const;
+	void SetSwingDoorPose(float Progress);
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UBoxComponent> CollisionBox;
 
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Body;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> DoorTimber;
 
 	ENightPropId PropId = ENightPropId::Phone;
 	FName Marker;

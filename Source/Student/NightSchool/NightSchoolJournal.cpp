@@ -22,14 +22,14 @@ namespace
 	};
 
 	constexpr FJournalRing Rings[] = {
-		{TEXT("对上通话间的三只环"), TEXT("通话间"), TEXT("先看墙上的数字，再转甲、乙、丙三只环。转动后限时，最后按确认。")},
+		{TEXT("打开档案柜"), TEXT("档案室"), TEXT("记下南墙便签上的编号。准备好后按确认台开始 80 秒倒计时，拨好三只环再回来确认。")},
 		{TEXT("对上空位旁的三只环"), TEXT("教室"), TEXT("查看教室墙上的数字，转动三只环并确认。")},
 		{TEXT("解开柜台账本旁的环"), TEXT("小卖部"), TEXT("数字在小卖部墙上，三只环沿货架分布。")},
 		{TEXT("对上办公室的三只环"), TEXT("办公室"), TEXT("先检查墙上的数字，再拨环和确认。")},
 		{TEXT("对上长榜的三只环"), TEXT("三楼长榜展室"), TEXT("先查看三楼展室东墙的数字，再依次转环并确认。")},
 		{TEXT("对上药柜的三只环"), TEXT("校医室"), TEXT("把旧物放到托盘后，查看墙上的数字，再转药柜的环。")},
 		{TEXT("解开宿舍铁盒"), TEXT("二楼 203"), TEXT("先找一楼前厅的甲、洗衣间的乙、南甬的丙，再上二楼转环。")},
-		{TEXT("解开走廊的三只环"), TEXT("走廊"), TEXT("甲在教室、乙在通话间、丙在小卖部。先记数字，再回主走廊确认。")},
+		{TEXT("解开走廊的三只环"), TEXT("走廊"), TEXT("甲在教室、乙在档案室、丙在小卖部。先记数字，再回主走廊确认。")},
 		{TEXT("对上车棚的三只环"), TEXT("一楼车棚"), TEXT("甲在二楼 203，乙在三楼长榜，丙在一楼校医室。把数字带回车棚。")},
 		{TEXT("对上工具柜的三只环"), TEXT("工具间"), TEXT("先在南甬和工具间墙上找数字。")}
 	};
@@ -125,20 +125,22 @@ void ANightSchoolDirector::BuildJournal(TArray<FNightSchoolJournalEntry>& Entrie
 		Add(RingId(Number), Task.Title, Task.Place, Task.Hint, bDone, bDone ? nullptr : FindMarked(RingConfirm(Number)));
 	};
 
-	Chapter(1, TEXT("未接"), TEXT("宿舍里的手机还亮着。循着未接来电，弄清床边那个红点是谁留下的。"));
+	Chapter(1, TEXT("晚归"), TEXT("循着 203 的晚归转告，查清床位牌上的红圈。"));
 	const bool bEnteredDorm = bPhoneRead || RoomViews.ContainsByPredicate([](const FNightRoomView& Room)
 	{
 		return Room.bSeen && Room.Id == TEXT("Ante");
 	});
 	Step(TEXT("Entrance"), TEXT("推开宿舍大门"), TEXT("宿舍楼外"), TEXT("沿路灯走到楼门。门两侧的签到表和公告可以翻看。"),
 		bEnteredDorm || DoorOpen(PropId::DormEntrance), PropId::DormEntrance);
-	Step(TEXT("Phone"), TEXT("查看未接来电"), TEXT("二楼 203"), TEXT("穿过一楼前厅，走西侧楼梯。到二楼后往东，进标有 203 的宿舍，手机在靠墙的桌上。"), bPhoneRead, PropId::Phone);
-	Step(TEXT("CallDoor"), TEXT("进入通话间"), TEXT("一楼值班室西侧"), TEXT("沿楼梯下一楼。回前厅，走南门进值班室，再开西侧通话间的门。"), DoorOpen(PropId::CallDoor), PropId::CallDoor);
-	Records(TEXT("Calls"), TEXT("读完通话记录"), TEXT("通话间"), TEXT("找到清晨、锁屏和镜头三页记录。"), {{PropId::CallA, bCallA}, {PropId::CallB, bCallB}, {PropId::CallC, bCallC}});
+	Step(TEXT("Phone"), TEXT("读晚归转告"), TEXT("二楼 203"), TEXT("走西侧楼梯上二楼，进 203。纸条放在靠墙的桌上。"), bPhoneRead, PropId::Phone);
+	Step(TEXT("CallDoor"), TEXT("进入档案室"), TEXT("一楼值班室西侧"), TEXT("回一楼前厅，从南门进值班室，再开西侧的门。"), DoorOpen(PropId::CallDoor), PropId::CallDoor);
+	Records(TEXT("Calls"), TEXT("核对档案记录"), TEXT("档案室"), TEXT("查来电登记、临时换座和回寝复核三份记录。"), {{PropId::CallA, bCallA}, {PropId::CallB, bCallB}, {PropId::CallC, bCallC}});
 	Records(TEXT("Duty"), TEXT("读完老吴的值班记录"), TEXT("值班室"), TEXT("搜查值班室的桌面和墙边，找到三页值班记录。"), {{PropId::DutyLogA, bDutyA}, {PropId::DutyLogB, bDutyB}, {PropId::DutyLogC, bDutyC}});
+	Add(TEXT("ArchiveInstructions"), TEXT("读档案柜操作便签"), TEXT("档案室南墙"), TEXT("先记下编号。按房间中间的确认台才会开始计时。"),
+		bArchiveInstructionsRead || bPuzzle1, FindMarked(TEXT("P1Clue")));
 	Ring(1);
-	Step(TEXT("Cloth"), TEXT("拿到镜头布"), TEXT("值班室"), TEXT("读完记录并解开通话间的环后，回值班室拿抽屉里的布。"), bHasCloth || bCameraCovered, PropId::LensCloth);
-	Step(TEXT("Cover"), TEXT("盖住床边的红点"), TEXT("二楼 203"), TEXT("回二楼 203，用镜头布盖住宿舍北墙上的摄像头。"), bCameraCovered, PropId::DormCamera);
+	Step(TEXT("Cloth"), TEXT("拿走擦拭布"), TEXT("值班室"), TEXT("靠近办公桌抽屉，按交互键拿走布。"), bHasCloth || bCameraCovered, PropId::LensCloth);
+	Step(TEXT("Cover"), TEXT("擦掉床位牌上的红圈"), TEXT("二楼 203"), TEXT("床位牌挂在 203 靠北的墙上。"), bCameraCovered, PropId::DormCamera);
 	Step(TEXT("Seal1"), TEXT("盖上第一枚章印"), TEXT("一楼前厅"), TEXT("下楼，到前厅南墙的接待柜，在红印台旁的木板上盖章。"), bSeal1Set, PropId::StampAnte);
 
 	Chapter(2, TEXT("空位"), TEXT("江晚留下了四张条子。把它们和班级日志拼在一起，再回那张空位。"));
@@ -160,9 +162,9 @@ void ANightSchoolDirector::BuildJournal(TArray<FNightSchoolJournalEntry>& Entrie
 		Step(TEXT("Store"), TEXT("打开后仓的门"), TEXT("小卖部东侧"), TEXT("穿过已打开的卷帘，到小卖部东墙找后仓门。"), bStoreOpen, PropId::StoreDoor);
 		Records(TEXT("Receipts"), TEXT("读完后仓收据"), TEXT("后仓"), TEXT("找两张收据和一张背面的手写记录。"), {{PropId::ReceiptA, bReceiptA}, {PropId::ReceiptB, bReceiptB}, {PropId::ReceiptC, bReceiptC}});
 		Ring(3);
-		Step(TEXT("Ledger"), TEXT("取走柜台下的账本"), TEXT("小卖部"), TEXT("三张收据和环都齐了，再拿账本。"), bLedgerHeld || bLedgerPosted, PropId::Ledger);
+		Step(TEXT("Ledger"), TEXT("取走柜台下的账本"), TEXT("小卖部"), TEXT("账本就在小卖部柜台下方。"), bLedgerHeld || bLedgerPosted, PropId::Ledger);
 		Step(TEXT("PostLedger"), TEXT("把账本钉上公告栏"), TEXT("走廊"), TEXT("回主走廊找布告栏。"), bLedgerPosted, PropId::LedgerBoard);
-		Step(TEXT("Seal3"), TEXT("盖上第三枚章印"), TEXT("通话间"), TEXT("回值班室西边，在通话间盖章。"), bSeal3Set, PropId::StampCall);
+		Step(TEXT("Seal3"), TEXT("盖上第三枚章印"), TEXT("档案室"), TEXT("回值班室西边的档案室盖章。"), bSeal3Set, PropId::StampCall);
 	}
 
 	Chapter(4, TEXT("恨铁"), TEXT("把旧试卷交到办公室。那里的字条和会议记录会告诉你之后发生了什么。"));
@@ -185,7 +187,7 @@ void ANightSchoolDirector::BuildJournal(TArray<FNightSchoolJournalEntry>& Entrie
 		Step(TEXT("Annex"), TEXT("推开长榜展室的门"), TEXT("三楼西侧"), TEXT("沿来路回一楼前厅，从西侧楼梯上三楼，长榜在平台西侧。"), bAnnexOpen, PropId::AnnexDoor);
 		Records(TEXT("AnnexNotices"), TEXT("读完长榜告示"), TEXT("三楼长榜展室"), TEXT("读完展室里最里面一整排的四张告示。"), {{PropId::NoticeE, bNoticeE}, {PropId::NoticeF, bNoticeF}, {PropId::NoticeG, bNoticeG}, {PropId::NoticeH, bNoticeH}});
 		Ring(5);
-		Step(TEXT("Seal5"), TEXT("把第五枚章印盖回宿舍"), TEXT("二楼 203"), TEXT("下一层，到 203 摄像头旁的小桌上盖章。"), bSeal5Set, PropId::StampDorm);
+		Step(TEXT("Seal5"), TEXT("把第五枚章印盖回宿舍"), TEXT("二楼 203"), TEXT("下一层，到 203 床位牌旁的小桌盖章。"), bSeal5Set, PropId::StampDorm);
 	}
 
 	Chapter(6, TEXT("两扇门"), TEXT("周先生在校医室。听完他的话，再由你决定怎么走。"));
@@ -199,7 +201,7 @@ void ANightSchoolDirector::BuildJournal(TArray<FNightSchoolJournalEntry>& Entrie
 		Ring(6);
 		Step(TEXT("ZhouFinal"), TEXT("听完周先生的话"), TEXT("校医室"), TEXT("再找周先生，他这次会把两扇门都说完。"), bZhouHeard, PropId::Zhou);
 		Add(TEXT("ChooseDoor"), TEXT("决定走哪扇门"), TEXT("校医室旁"), bWearingEarplugs
-			? TEXT("东边是光，西边是柜子。想拨开关，先回宿舍取下耳塞，再看清光里的人。")
+			? TEXT("东边是光，西边是柜子。可在背包里取下耳塞，再看清光里的人。")
 			: TEXT("东边是光，西边是柜子。进光后先看清里面的人，也可以选择走进柜子。"), IsEnding(), nullptr);
 	}
 
@@ -251,6 +253,8 @@ void ANightSchoolDirector::BuildJournal(TArray<FNightSchoolJournalEntry>& Entrie
 		Ring(10);
 		Step(TEXT("ToolCell"), TEXT("取出工具柜的电池"), TEXT("工具间"), TEXT("解开三只环以后打开工具柜。"), bToolCell, PropId::ToolCabinet);
 	}
+	AddRulesJournal(Entries);
+	AddAnnexRulesJournal(Entries);
 }
 
 TOptional<FNightSchoolJournalStep> ANightSchoolDirector::GetTimedObjective() const

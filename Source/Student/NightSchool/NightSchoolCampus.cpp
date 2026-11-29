@@ -16,7 +16,7 @@ namespace
 {
 	const FLinearColor DarkTimber(0.102f, 0.058f, 0.029f);
 	const FLinearColor WornEdge(0.15f, 0.095f, 0.042f);
-	constexpr float OldTubeIntensity = 6.4f;
+	constexpr float OldTubeIntensity = 3.9f;
 	const FLinearColor GreenIron(0.054f, 0.083f, 0.064f);
 	const FLinearColor Iron(0.038f, 0.045f, 0.046f);
 	const FLinearColor Tarnish(0.16f, 0.112f, 0.049f);
@@ -52,7 +52,7 @@ void ANightSchoolDirector::BuildCampusDressing()
 	{
 		auto DoorTrim = [this, Door](const FVector& Relative, const FVector& Size, const FLinearColor& Color)
 		{
-			if (UStaticMeshComponent* Panel = AddBox(Door->GetActorLocation() + Relative, Size, Color, true, false))
+			if (UStaticMeshComponent* Panel = AddBox(Door->GetActorLocation() + Relative, Size, Color, true, false, WornTimber))
 			{
 				Panel->AttachToComponent(Door->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
 			}
@@ -71,6 +71,26 @@ void ANightSchoolDirector::BuildCampusDressing()
 			}
 		}
 	}
+
+	// Glass panels and conduit follow the long first-floor corridor's continuous wall.
+	const FLinearColor DarkGlass(.039f, .063f, .067f);
+	for (float Y : {218.f, 510.f, 811.f})
+	{
+		Detail(FVector(-284.f, Y, 213.f), FVector(5.f, 174.f, 100.f), Iron);
+		Detail(FVector(-281.f, Y, 213.f), FVector(2.5f, 160.f, 86.f), DarkGlass);
+		for (float Offset : {-53.f, 0.f, 53.f})
+		{
+			Detail(FVector(-278.f, Y + Offset, 213.f), FVector(3.f, 3.f, 87.f), GreenIron);
+		}
+		Detail(FVector(-278.f, Y, 213.f), FVector(3.f, 162.f, 3.f), Iron);
+		AddBox(W(-270.f, Y, 161.f), FVector(26.f, 178.f, 5.f), DarkTimber, true, false, WornTimber, RoundedTable);
+	}
+	const FLinearColor Skirting(.075f, .083f, .078f);
+	for (float Y : {170.f, 500.f, 830.f})
+	{
+		AddBox(W(-284.f, Y, 48.f), FVector(3.2f, 330.f, 11.f), Skirting, true, false, WornTimber, RoundedTable);
+	}
+	AddCylinder(W(-278.f, 490.f, 282.f), 1.55f, 875.f, FRotator(90.f, 90.f, 0.f), Iron, false);
 
 	auto DormDetail = [this](const FVector& Position, const FVector& Size, const FLinearColor& Color,
 		bool bCollision = false)
@@ -163,15 +183,28 @@ void ANightSchoolDirector::BuildCampusLighting()
 
 	// Pools of light pick out the counter and stair opening. Wall spill stays blue and weak.
 	UnsteadyTubeLight = Spot(W(2.f, -273.f, 281.f), W(-44.f, -158.f, 65.f),
-		FLinearColor(.53f, .69f, .84f), OldTubeIntensity, 335.f, 17.f, 42.f, true);
+		FLinearColor(.53f, .69f, .84f), OldTubeIntensity, 305.f, 16.f, 37.f, true);
+	if (UnsteadyTubeLight)
+	{
+		UnsteadyTubeLight->SetSpecularScale(.45f);
+	}
 	Spot(W(-92.f, -456.f, 258.f), W(-174.f, -548.f, 84.f),
-		FLinearColor(.55f, .69f, .82f), 4.4f, 280.f, 19.f, 34.f, true);
+		FLinearColor(.55f, .69f, .82f), 3.2f, 260.f, 19.f, 34.f, true);
 	Spot(W(-939.f, -385.f, 262.f), W(-1094.f, -489.f, 105.f),
-		FLinearColor(.48f, .64f, .84f), 7.6f, 325.f, 22.f, 39.f, true);
+		FLinearColor(.48f, .64f, .84f), 5.8f, 315.f, 22.f, 39.f, true);
 	Spot(W(159.f, -79.f, 263.f), W(181.f, -16.f, 161.f),
-		FLinearColor(.54f, .67f, .81f), 1.9f, 190.f, 17.f, 34.f, true);
+		FLinearColor(.54f, .67f, .81f), 1.55f, 190.f, 17.f, 34.f, true);
 	Spot(W(-362.f, -414.f, 268.f), W(-281.f, -578.f, 166.f),
-		FLinearColor(.48f, .60f, .76f), 2.9f, 255.f, 18.f, 45.f, true);
+		FLinearColor(.48f, .60f, .76f), 2.2f, 235.f, 18.f, 45.f, true);
+
+	for (float Y : {238.f, 756.f})
+	{
+		if (USpotLightComponent* Pool = Spot(W(-62.f, Y, 292.f), W(-74.f, Y + 43.f, 70.f),
+			FLinearColor(.65f, .82f, .77f), 6.f, 374.f, 21.f, 44.f, true))
+		{
+			Pool->SetSpecularScale(.91f);
+		}
+	}
 
 	using namespace NightSchool;
 	Spot(Dorm(-911.f, 312.f, 278.f), Dorm(-970.f, 204.f, 108.f),

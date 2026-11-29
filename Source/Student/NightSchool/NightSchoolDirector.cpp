@@ -7,7 +7,9 @@
 #include "Animation/AnimationAsset.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
+#include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/WidgetComponent.h"
@@ -68,8 +70,13 @@ ANightSchoolDirector::ANightSchoolDirector()
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FloorAsset(TEXT("/Game/NightSchool/Atmosphere/M_WornTerrazzo"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> BodyAsset(TEXT("/Game/NightSchool/Characters/SM_XuZhixia_Night"));
 	static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> Wall(TEXT("/Game/NightSchool/Campus/M_SchoolWall"));
+	static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> ReferenceWall(TEXT("/Game/NightSchool/ReferenceSurfaces/M_ReferenceWalls"));
+	static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> PlasterRelief(TEXT("/Game/NightSchool/ReferenceSurfaces/M_WornPlasterRelief"));
+	static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> ReferenceFloor(TEXT("/Game/NightSchool/ReferenceSurfaces/M_ReferenceFloor"));
+	static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> ReferenceWood(TEXT("/Game/NightSchool/ReferenceSurfaces/M_ReferenceWood"));
 	static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> SignIn(TEXT("/Game/NightSchool/Campus/Entry/M_DormSignIn"));
 	static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> Announcement(TEXT("/Game/NightSchool/Campus/Entry/M_DormAnnouncement"));
+	static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> RulesPrint(TEXT("/Game/NightSchool/Illustrations/M_DormRulesPrint"));
 	static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> EntranceSign(TEXT("/Game/NightSchool/Campus/Entry/M_DormEntranceSign"));
 	static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> CampusSky(TEXT("/Game/NightSchool/Campus/Entry/Outdoor/M_CampusBlackSky"));
 	static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> NightSky(TEXT("/Game/NightSchool/Campus/Entry/M_DormNightSky"));
@@ -80,9 +87,11 @@ ANightSchoolDirector::ANightSchoolDirector()
 	static ConstructorHelpers::FObjectFinderOptional<USoundWave> Ballast(TEXT("/Game/NightSchool/Campus/Audio/SW_Ballast"));
 	static ConstructorHelpers::FObjectFinderOptional<USoundWave> Knock(TEXT("/Game/NightSchool/Campus/Audio/SW_VentKnock"));
 	static ConstructorHelpers::FObjectFinderOptional<USoundWave> Scrape(TEXT("/Game/NightSchool/Campus/Audio/SW_DistantDesk"));
-	DampPlaster = Wall.Get() ? Wall.Get() : PlasterAsset.Object.Get();
+	DampPlaster = PlasterRelief.Get() ? PlasterRelief.Get()
+		: (ReferenceWall.Get() ? ReferenceWall.Get() : (Wall.Get() ? Wall.Get() : PlasterAsset.Object.Get()));
 	DormSignIn = SignIn.Get();
 	DormAnnouncement = Announcement.Get();
+	DormRulesPrint = RulesPrint.Get();
 	DormEntranceSign = EntranceSign.Get();
 	DormNightSky = CampusSky.Get() ? CampusSky.Get() : NightSky.Get();
 	DormCourtyardTree = CourtyardTree.Get();
@@ -92,9 +101,18 @@ ANightSchoolDirector::ANightSchoolDirector()
 	CampusBallast = Ballast.Get();
 	CampusKnock = Knock.Get();
 	CampusScrape = Scrape.Get();
-	WornTerrazzo = FloorAsset.Object;
+	WornTerrazzo = ReferenceFloor.Get() ? ReferenceFloor.Get() : FloorAsset.Object.Get();
+	WornTimber = ReferenceWood.Get();
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> WallShape(TEXT("/Game/NightSchool/SchoolGeometry/SM_RoundedWall/StaticMeshes/SM_RoundedWall"));
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> TableShape(TEXT("/Game/NightSchool/SchoolGeometry/SM_RoundedTable/StaticMeshes/SM_RoundedTable"));
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> SeatShape(TEXT("/Game/NightSchool/SchoolGeometry/SM_SchoolSeat/StaticMeshes/SM_SchoolSeat"));
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> BackrestShape(TEXT("/Game/NightSchool/SchoolGeometry/SM_SchoolBackrest/StaticMeshes/SM_SchoolBackrest"));
+	RoundedWall = WallShape.Get();
+	RoundedTable = TableShape.Get();
+	SchoolSeat = SeatShape.Get();
+	SchoolBackrest = BackrestShape.Get();
 	SelfModel = BodyAsset.Object;
-	static ConstructorHelpers::FObjectFinderOptional<USkeletalMesh> Rig(TEXT("/Game/NightSchool/Characters/XuZhixia/SK_XuZhixia/SkeletalMeshes/SK_XuZhixia"));
+	static ConstructorHelpers::FObjectFinderOptional<USkeletalMesh> Rig(TEXT("/Game/NightSchool/Characters/PortraitStyle/SK_XuZhixia/SkeletalMeshes/SK_XuZhixia"));
 	SelfRig = Rig.Get();
 }
 
@@ -116,15 +134,20 @@ FVector ANightSchoolDirector::W(float X, float Y, float Z) const
 	return NightSchool::Origin() + FVector(X, Y, Z);
 }
 
-UStaticMeshComponent* ANightSchoolDirector::AddBox(const FVector& Center, const FVector& Size, const FLinearColor& Color, bool bShadow, bool bCollision, UMaterialInterface* Surface)
+UStaticMeshComponent* ANightSchoolDirector::AddBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,
+	bool bShadow, bool bCollision, UMaterialInterface* Surface, UStaticMesh* Shape)
 {
-	UStaticMesh* Cube = NightSchoolArt::Cube();
-	if (!Cube || Size.GetMin() <= 1.f)
+	if (!Shape && RoundedWall && Surface && Surface == DampPlaster && Size.Z >= 70.f)
+	{
+		Shape = RoundedWall;
+	}
+	UStaticMesh* MeshAsset = Shape ? Shape : NightSchoolArt::Cube();
+	if (!MeshAsset || Size.GetMin() <= 1.f)
 	{
 		return nullptr;
 	}
 	UStaticMeshComponent* Mesh = NewObject<UStaticMeshComponent>(this);
-	Mesh->SetStaticMesh(Cube);
+	Mesh->SetStaticMesh(MeshAsset);
 	Mesh->SetupAttachment(GetRootComponent());
 	Mesh->SetMobility(EComponentMobility::Movable);
 	Mesh->SetCollisionEnabled(bCollision ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
@@ -171,7 +194,8 @@ void ANightSchoolDirector::AddSphere(const FVector& Center, float Radius, const 
 	Mesh->SetWorldScale3D(FVector(Scale));
 }
 
-void ANightSchoolDirector::AddCylinder(const FVector& Center, float Radius, float Height, const FRotator& Rotation, const FLinearColor& Color, bool bCollision)
+void ANightSchoolDirector::AddCylinder(const FVector& Center, float Radius, float Height, const FRotator& Rotation,
+	const FLinearColor& Color, bool bCollision, UMaterialInterface* Surface)
 {
 	UStaticMesh* Cylinder = NightSchoolArt::Cylinder();
 	if (!Cylinder)
@@ -184,7 +208,11 @@ void ANightSchoolDirector::AddCylinder(const FVector& Center, float Radius, floa
 	Mesh->SetMobility(EComponentMobility::Movable);
 	Mesh->SetCollisionEnabled(bCollision ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 	Mesh->SetCastShadow(bCollision);
-	if (UMaterialInstanceDynamic* Mid = NightSchoolArt::MakeColor(this, Color))
+	if (Surface)
+	{
+		Mesh->SetMaterial(0, Surface);
+	}
+	else if (UMaterialInstanceDynamic* Mid = NightSchoolArt::MakeColor(this, Color))
 	{
 		Mesh->SetMaterial(0, Mid);
 	}
@@ -223,17 +251,19 @@ void ANightSchoolDirector::AddLantern(float X, float Y, float Z, float Intensity
 	{
 		return NightSchool::AtFloor(X + OffsetX, Y + OffsetY, Height, Floor);
 	};
-	const FLinearColor Housing(0.036f, 0.044f, 0.046f);
-	const FLinearColor Tube(0.28f, 0.36f, 0.42f);
-	AddBox(Fixture(0.f, 0.f, 302.f), FVector(106.f, 24.f, 8.f), Housing, true, false);
+	const FLinearColor Housing(0.063f, 0.067f, 0.061f);
+	const FLinearColor Tube(0.33f, 0.45f, 0.44f);
+	AddBox(Fixture(0.f, 0.f, 302.f), FVector(111.f, 18.f, 5.5f), Housing, true, false);
 	for (float Offset : {-5.f, 5.f})
 	{
-		AddBox(Fixture(0.f, Offset, 296.5f), FVector(85.f, 3.6f, 3.6f), Tube, false, false, CampusTube);
+		AddCylinder(Fixture(0.f, Offset, 297.4f), 1.35f, 96.f, FRotator(90.f, 0.f, 0.f), Tube, false, CampusTube);
+		for (float End : {-47.5f, 47.5f})
+		{
+			AddBox(Fixture(End, Offset, 297.4f), FVector(6.f, 5.f, 5.5f), Rust, false, false);
+		}
 	}
-	AddBox(Fixture(-47.f, 0.f, 297.f), FVector(10.f, 20.f, 6.f), Rust, false, false);
-	AddBox(Fixture(47.f, 0.f, 297.f), FVector(10.f, 20.f, 6.f), Rust, false, false);
 
-	const float VisualIntensity = Intensity * (bCalm ? 0.17f : 0.29f);
+	const float VisualIntensity = Intensity * (bCalm ? 0.19f : 0.32f);
 	if (bCalm)
 	{
 		WarmLights.Add(At);
@@ -257,7 +287,11 @@ void ANightSchoolDirector::AddLantern(float X, float Y, float Z, float Intensity
 		Component->bUseInverseSquaredFalloff = false;
 		Component->SetIntensity(VisualIntensity);
 		Component->SetAttenuationRadius(bCalm ? 265.f : 295.f);
-		Component->SetLightColor(bCalm ? FLinearColor(0.65f, 0.76f, 0.81f) : FLinearColor(0.45f, 0.62f, 0.76f));
+		Component->SetLightFalloffExponent(5.2f);
+		Component->SetLightColor(bCalm ? FLinearColor(0.72f, 0.83f, 0.79f) : FLinearColor(0.55f, 0.73f, 0.79f));
+		Component->SetSourceRadius(7.f);
+		Component->SetSourceLength(64.f);
+		Component->SetSpecularScale(.58f);
 		Component->SetCastShadows(false);
 	}
 	FlickerLights.Add(Light);
@@ -372,6 +406,8 @@ void ANightSchoolDirector::BuildWorld()
 	BuildStructure();
 	BuildDormFloors();
 	BuildSideMap();
+	BuildRulesQuest();
+	BuildAnnexRulesRooms();
 	BuildDressing();
 	BuildLights();
 	BuildDormExterior();
@@ -391,11 +427,21 @@ void ANightSchoolDirector::BuildWorld()
 
 void ANightSchoolDirector::BuildShell()
 {
-	AddBox(W(600.f, 400.f, 20.f), FVector(6000.f, 6200.f, 40.f), Concrete, true, true);
+	AddBox(W(600.f, 400.f, 20.f), FVector(6000.f, 6200.f, 40.f), Concrete, true, true, WornTerrazzo);
 	// Keep the interior shell above the rooms and leave the entrance court open to the sky.
 	AddBox(W(-1050.f, 400.f, 1085.f), FVector(2700.f, 6200.f, 24.f), Night, false, true);
 	AddBox(W(2940.f, 400.f, 860.f), FVector(1320.f, 6200.f, 24.f), Night, false, true);
-	AddBox(W(1290.f, 1750.f, 860.f), FVector(1980.f, 3500.f, 24.f), Night, false, true);
+	// The old northern roof sits at the third floor's eye level. Cut around the side rooms.
+	auto NorthRoof = [this](float X0, float X1, float Y0, float Y1)
+	{
+		AddBox(W((X0 + X1) * .5f, (Y0 + Y1) * .5f, 860.f),
+			FVector(X1 - X0, Y1 - Y0, 24.f), Night, false, true);
+	};
+	NorthRoof(750.f, 2280.f, 0.f, 3500.f);
+	NorthRoof(300.f, 750.f, 0.f, 25.f);
+	NorthRoof(300.f, 750.f, 570.f, 790.f);
+	NorthRoof(559.f, 750.f, 790.f, 1290.f);
+	NorthRoof(300.f, 750.f, 1290.f, 3500.f);
 	AddBox(W(1290.f, -2040.f, 860.f), FVector(1980.f, 1320.f, 24.f), Night, false, true);
 	AddBox(W(600.f, 3500.f, 450.f), FVector(6000.f, 40.f, 820.f), Night, false, true);
 	AddBox(W(600.f, -2700.f, 450.f), FVector(6000.f, 40.f, 820.f), Night, false, true);
@@ -528,25 +574,25 @@ void ANightSchoolDirector::BuildStructure()
 	AddBox(W(-400.f, -300.f, 43.f), FVector(1320.f, 520.f, 4.f), Concrete, false, false, WornTerrazzo);
 	AddBox(W(-700.f, 400.f, 43.f), FVector(720.f, 720.f, 4.f), FloorWood, false, false, WornTerrazzo);
 	AddBox(W(0.f, 500.f, 43.f), FVector(520.f, 920.f, 4.f), Concrete, false, false, WornTerrazzo);
-	AddBox(W(750.f, 400.f, 43.f), FVector(820.f, 720.f, 4.f), FloorWood, false, false);
-	AddBox(W(600.f, 1100.f, 43.f), FVector(520.f, 520.f, 4.f), DarkWood, false, false);
-	AddBox(W(0.f, 1300.f, 43.f), FVector(520.f, 520.f, 4.f), FLinearColor(0.12f, 0.13f, 0.12f), false, false);
-	AddBox(W(600.f, 1650.f, 43.f), FVector(520.f, 420.f, 4.f), FLinearColor(0.22f, 0.18f, 0.12f), false, false);
+	AddBox(W(750.f, 400.f, 43.f), FVector(820.f, 720.f, 4.f), FloorWood, false, false, WornTerrazzo);
+	AddBox(W(600.f, 1100.f, 43.f), FVector(520.f, 520.f, 4.f), DarkWood, false, false, WornTimber);
+	AddBox(W(0.f, 1300.f, 43.f), FVector(520.f, 520.f, 4.f), FLinearColor(0.12f, 0.13f, 0.12f), false, false, WornTerrazzo);
+	AddBox(W(600.f, 1650.f, 43.f), FVector(520.f, 420.f, 4.f), FLinearColor(0.22f, 0.18f, 0.12f), false, false, WornTimber);
 	AddBox(W(-550.f, 1650.f, 43.f), FVector(420.f, 420.f, 4.f), FLinearColor(0.04f, 0.035f, 0.035f), false, false);
 	AddBox(W(-700.f, 0.f, 42.f), FVector(140.f, 36.f, 4.f), DarkWood, false, false);
 	AddBox(W(300.f, 400.f, 42.f), FVector(36.f, 140.f, 4.f), DarkWood, false, false);
-	AddBox(W(-700.f, -1000.f, 43.f), FVector(700.f, 720.f, 4.f), Concrete, false, false);
-	AddBox(W(-40.f, -1100.f, 43.f), FVector(620.f, 520.f, 4.f), FLinearColor(0.1f, 0.11f, 0.12f), false, false);
-	AddBox(W(-700.f, 1100.f, 43.f), FVector(700.f, 520.f, 4.f), DarkWood, false, false);
-	AddBox(W(1600.f, 400.f, 43.f), FVector(720.f, 720.f, 4.f), FloorWood, false, false);
-	AddBox(W(1250.f, 1100.f, 43.f), FVector(620.f, 520.f, 4.f), DarkWood, false, false);
-	AddBox(W(1900.f, 1100.f, 43.f), FVector(520.f, 520.f, 4.f), FLinearColor(0.08f, 0.09f, 0.1f), false, false);
-	AddBox(W(1550.f, 1650.f, 43.f), FVector(1200.f, 420.f, 4.f), Concrete, false, false);
+	AddBox(W(-700.f, -1000.f, 43.f), FVector(700.f, 720.f, 4.f), Concrete, false, false, WornTerrazzo);
+	AddBox(W(-40.f, -1100.f, 43.f), FVector(620.f, 520.f, 4.f), FLinearColor(0.1f, 0.11f, 0.12f), false, false, WornTerrazzo);
+	AddBox(W(-700.f, 1100.f, 43.f), FVector(700.f, 520.f, 4.f), DarkWood, false, false, WornTerrazzo);
+	AddBox(W(1600.f, 400.f, 43.f), FVector(720.f, 720.f, 4.f), FloorWood, false, false, WornTerrazzo);
+	AddBox(W(1250.f, 1100.f, 43.f), FVector(620.f, 520.f, 4.f), DarkWood, false, false, WornTimber);
+	AddBox(W(1900.f, 1100.f, 43.f), FVector(520.f, 520.f, 4.f), FLinearColor(0.08f, 0.09f, 0.1f), false, false, WornTerrazzo);
+	AddBox(W(1550.f, 1650.f, 43.f), FVector(1200.f, 420.f, 4.f), Concrete, false, false, WornTerrazzo);
 	AddBox(W(-700.f, -600.f, 42.f), FVector(140.f, 36.f, 4.f), DarkWood, false, false);
 	AddBox(W(-700.f, 800.f, 42.f), FVector(140.f, 36.f, 4.f), DarkWood, false, false);
 	AddBox(W(1200.f, 400.f, 42.f), FVector(36.f, 140.f, 4.f), DarkWood, false, false);
-	AddBox(W(-1650.f, -1000.f, 43.f), FVector(1000.f, 720.f, 4.f), Concrete, false, false);
-	AddBox(W(2160.f, 400.f, 43.f), FVector(240.f, 720.f, 4.f), DarkWood, false, false);
+	AddBox(W(-1650.f, -1000.f, 43.f), FVector(1000.f, 720.f, 4.f), Concrete, false, false, WornTerrazzo);
+	AddBox(W(2160.f, 400.f, 43.f), FVector(240.f, 720.f, 4.f), DarkWood, false, false, WornTerrazzo);
 	AddBox(W(-1100.f, -1000.f, 42.f), FVector(36.f, 140.f, 4.f), DarkWood, false, false);
 	AddBox(W(2000.f, 400.f, 42.f), FVector(36.f, 140.f, 4.f), DarkWood, false, false);
 }
@@ -564,9 +610,9 @@ void ANightSchoolDirector::BuildDressing()
 	AddWorktable(Dorm(-980.f, 220.f, 116.f), 120.f, 64.f, Wood);
 	AddBox(Dorm(-980.f, 220.f, 126.6f), FVector(18.f, 12.f, 1.2f), FLinearColor(.17f, .25f, .30f), false, false);
 	AddBox(Dorm(-389.f, 200.f, 66.f), FVector(64.f, 69.f, 52.f), DarkWood, true, true);
-	AddBox(Dorm(-700.f, 780.f, 176.f), FVector(26.f, 15.f, 16.f), FLinearColor(.025f, .029f, .034f), true, false);
-	AddBox(Dorm(-700.f, 764.f, 174.f), FVector(18.f, 24.f, 9.f), FLinearColor(.03f, .034f, .037f), true, true);
-	AddSphere(Dorm(-700.f, 739.f, 178.f), 4.f, FLinearColor(0.66f, 0.035f, 0.03f), false);
+	AddBox(Dorm(-700.f, 782.f, 174.f), FVector(84.f, 8.f, 34.f), DarkWood, true, true);
+	AddBox(Dorm(-700.f, 776.5f, 174.f), FVector(76.f, 3.f, 27.f), Paper, true, false);
+	AddLabel(Dorm(-715.f, 774.f, 174.f), -90.f, TEXT("203  许知夏"), 8.f, FColor(40, 47, 43));
 	AddWorktable(W(-155.f, -550.f, 88.f), 238.f, 82.f, DarkWood);
 	BuildServiceRooms();
 	AddBox(W(-1012.f, 365.f, 132.f), FVector(130.f, 240.f, 184.f), DarkWood, true, true);
@@ -576,13 +622,16 @@ void ANightSchoolDirector::BuildDressing()
 	Desk(700.f, 460.f);
 	Desk(920.f, 200.f);
 	Desk(1000.f, 600.f);
+	AddSchoolChair(W(704.f, 123.f, 40.f), 178.f, 44.f, 42.f, Wood);
+	AddSchoolChair(W(686.f, 404.f, 40.f), 186.f, 43.f, 42.f, Wood);
+	AddSchoolChair(W(930.f, 145.f, 40.f), 174.f, 43.f, 42.f, Wood);
+	AddSchoolChair(W(1016.f, 538.f, 40.f), 164.f, 43.f, 42.f, Wood);
 	AddBox(W(460.f, 180.f, 61.f), FVector(66.f, 50.f, 42.f), DarkWood, true, true);
 
 	Desk(740.f, 1140.f);
 	AddWorktable(W(-140.f, 1220.f, 70.f), 180.f, 70.f, DarkWood);
 	AddBox(W(-140.f, 1220.f, 78.f), FVector(180.f, 70.f, 16.f), FLinearColor(.2f, .22f, .2f), true, false);
 	AddBox(W(600.f, 1882.f, 180.f), FVector(70.f, 8.f, 86.f), FLinearColor(.04f, .045f, .05f), true, false);
-	AddSphere(W(760.f, 1860.f, 160.f), 3.f, FLinearColor(.55f, .08f, .06f), false);
 	AddBox(W(-680.f, 1867.f, 85.f), FVector(80.f, 38.f, 90.f), DarkWood, true, true);
 	AddBox(W(1000.f, 782.f, 175.f), FVector(44.f, 8.f, 54.f), DarkWood, true, false);
 
@@ -674,31 +723,36 @@ void ANightSchoolDirector::BuildLights()
 		Post->Settings.bOverride_AutoExposureBias = true;
 		Post->Settings.AutoExposureBias = 0.31f;
 		Post->Settings.bOverride_ColorSaturation = true;
-		Post->Settings.ColorSaturation = FVector4(0.69f, 0.76f, 0.65f, 1.f);
+		Post->Settings.ColorSaturation = FVector4(0.72f, 0.82f, 0.77f, 1.f);
 		Post->Settings.bOverride_VignetteIntensity = true;
-		Post->Settings.VignetteIntensity = 0.48f;
+		Post->Settings.VignetteIntensity = 0.31f;
 		Post->Settings.bOverride_BloomIntensity = true;
-		Post->Settings.BloomIntensity = 0.45f;
+		Post->Settings.BloomIntensity = 0.34f;
 		Post->Settings.bOverride_FilmGrainIntensity = true;
-		Post->Settings.FilmGrainIntensity = 0.22f;
+		Post->Settings.FilmGrainIntensity = 0.09f;
 	}
 
-	const FVector Eye = NightSchool::Dorm(-700.f, 731.f, 182.f);
-	APointLight* CameraLed = GetWorld()->SpawnActor<APointLight>(APointLight::StaticClass(), FTransform(Eye), Params);
-	if (CameraLed)
+	auto AddRoomExposure = [this](FName Name, const FVector& Center, const FVector& HalfSize)
 	{
-		CameraLed->Tags.Add(TEXT("NightSchool"));
-		CameraLed->SetMobility(EComponentMobility::Movable);
-		if (UPointLightComponent* Component = CameraLed->PointLightComponent)
-		{
-			Component->SetMobility(EComponentMobility::Movable);
-			Component->bUseInverseSquaredFalloff = false;
-			Component->SetIntensity(3.f);
-			Component->SetAttenuationRadius(155.f);
-			Component->SetLightColor(FLinearColor(1.f, 0.15f, 0.1f));
-			Component->SetCastShadows(false);
-		}
-	}
+		UBoxComponent* Bounds = NewObject<UBoxComponent>(this);
+		Bounds->SetupAttachment(GetRootComponent());
+		Bounds->InitBoxExtent(HalfSize);
+		Bounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Bounds->SetHiddenInGame(true);
+		Bounds->RegisterComponent();
+		Bounds->SetWorldLocation(Center);
+
+		UPostProcessComponent* RoomExposure = NewObject<UPostProcessComponent>(this, Name);
+		RoomExposure->SetupAttachment(Bounds);
+		RoomExposure->bUnbound = false;
+		RoomExposure->Priority = 3.f;
+		RoomExposure->BlendRadius = 48.f;
+		RoomExposure->Settings.bOverride_AutoExposureBias = true;
+		RoomExposure->Settings.AutoExposureBias = -0.16f;
+		RoomExposure->RegisterComponent();
+	};
+	AddRoomExposure(TEXT("FoyerExposure"), W(-400.f, -300.f, 178.f), FVector(690.f, 294.f, 139.f));
+	AddRoomExposure(TEXT("HallExposure"), W(0.f, 496.f, 178.f), FVector(274.f, 494.f, 139.f));
 
 	const FVector GlowAt = W(600.f, 1650.f, 250.f);
 	APointLight* Glow = GetWorld()->SpawnActor<APointLight>(APointLight::StaticClass(), FTransform(GlowAt), Params);
@@ -718,12 +772,14 @@ void ANightSchoolDirector::BuildLights()
 		WarmLights.Add(GlowAt);
 	}
 
-	AddLantern(-700.f, -280.f, 230.f, 10.f, true);
+	AddLantern(-700.f, -280.f, 230.f, 6.5f, true);
 	AddLantern(0.f, -280.f, 230.f, 8.f, true, true);
 
 	AddLantern(-700.f, 420.f, 240.f, 8.f, true, true, 1);
 	AddLantern(-700.f, 420.f, 240.f, 4.f, false);
-	AddLantern(0.f, 500.f, 240.f, 11.f, false);
+	AddLantern(0.f, 500.f, 240.f, 6.6f, false);
+	AddLantern(-62.f, 238.f, 240.f, 5.f, false, true);
+	AddLantern(-62.f, 756.f, 240.f, 5.f, false, true);
 	AddLantern(750.f, 360.f, 240.f, 11.f, false);
 	AddLantern(600.f, 1100.f, 230.f, 10.f, false);
 	AddLantern(0.f, 1280.f, 230.f, 16.f, true);
@@ -739,10 +795,10 @@ void ANightSchoolDirector::BuildLights()
 	AddLantern(-1650.f, -1000.f, 230.f, 14.f, true);
 	AddLantern(2160.f, 400.f, 220.f, 8.f, false);
 	using NightSchool::Dorm;
-	SpawnProp(ENightPropId::Phone, Dorm(-980.f, 220.f, 121.f), FVector(12.f, 8.f, 5.f), FLinearColor(0.04f, 0.045f, 0.05f), FText::FromString(TEXT("看未接来电")), FVector::ZeroVector, 0.f, FString());
+	SpawnProp(ENightPropId::Phone, Dorm(-980.f, 220.f, 118.f), FVector(15.f, 11.f, 2.f), Paper, FText::FromString(TEXT("读晚归转告")), FVector::ZeroVector, 0.f, FString());
 	SpawnProp(ENightPropId::Earplugs, Dorm(-860.f, 600.f, 98.f), FVector(12.f, 10.f, 5.f), FLinearColor(0.65f, 0.67f, 0.59f), FText::FromString(TEXT("拿走耳塞")), FVector::ZeroVector, 0.f, FString());
-	SpawnProp(ENightPropId::LensCloth, W(-886.f, -1205.f, 96.f), FVector(16.f, 3.f, 7.f), FLinearColor(.17f, .135f, .10f), FText::FromString(TEXT("打开抽屉，拿走镜头布")), FVector::ZeroVector, 90.f, FString());
-	SpawnProp(ENightPropId::DormCamera, Dorm(-700.f, 751.f, 174.f), FVector(13.f, 9.f, 10.f), FLinearColor(.026f, .031f, .035f), FText::FromString(TEXT("盖上镜头")), FVector::ZeroVector, -90.f, FString());
+	SpawnProp(ENightPropId::LensCloth, W(-886.f, -1203.f, 96.f), FVector(13.f, 4.f, 4.f), FLinearColor(.27f, .32f, .25f), FText::FromString(TEXT("拿走擦拭布")), FVector::ZeroVector, 90.f, FString());
+	SpawnProp(ENightPropId::DormCamera, Dorm(-679.f, 774.3f, 174.f), FVector(8.f, 1.f, 8.f), FLinearColor(.47f, .033f, .025f), FText::FromString(TEXT("擦掉床位牌上的红圈")), FVector::ZeroVector, -90.f, FString());
 	SpawnProp(ENightPropId::Soda, Dorm(-389.f, 200.f, 104.f), FVector(7.f, 7.f, 12.f), FLinearColor(0.15f, 0.28f, 0.18f), FText::FromString(TEXT("拿走汽水")), FVector::ZeroVector, 180.f, FString());
 	SpawnProp(ENightPropId::HallDoor, W(0.f, 0.f, 145.f), FVector(68.f, 8.f, 100.f), DarkWood, FText::FromString(TEXT("推开走廊")), FVector(200.f, 0.f, 0.f), -90.f, TEXT("走廊"));
 	SpawnProp(ENightPropId::LureHall, W(160.f, 640.f, 46.f), FVector(28.f, 28.f, 2.f), Concrete, FText::FromString(TEXT("放下汽水")), FVector::ZeroVector, -90.f, TEXT("地砖"));
@@ -755,7 +811,7 @@ void ANightSchoolDirector::BuildLights()
 	SpawnProp(ENightPropId::InfirmaryDoor, W(0.f, 1000.f, 145.f), FVector(68.f, 8.f, 100.f), FLinearColor(0.16f, 0.18f, 0.16f), FText::FromString(TEXT("进入校医室")), FVector(200.f, 0.f, 0.f), -90.f, TEXT("校医室"));
 	SpawnProp(ENightPropId::Zhou, W(60.f, 1360.f, 76.f), FVector(28.f, 28.f, 36.f), FLinearColor(0.18f, 0.16f, 0.13f), FText::FromString(TEXT("听周先生说")), FVector::ZeroVector, -90.f, TEXT("周先生"));
 	SpawnProp(ENightPropId::LightDoor, W(600.f, 1400.f, 145.f), FVector(68.f, 8.f, 100.f), FLinearColor(0.32f, 0.26f, 0.16f), FText::FromString(TEXT("进入光里")), FVector(200.f, 0.f, 0.f), -90.f, TEXT("光"));
-	SpawnProp(ENightPropId::FinalCamera, W(760.f, 1874.f, 160.f), FVector(16.f, 12.f, 14.f), FLinearColor(0.03f, 0.03f, 0.035f), FText::FromString(TEXT("看这只镜头")), FVector::ZeroVector, 180.f, TEXT("镜头"));
+	SpawnProp(ENightPropId::FinalCamera, W(760.f, 1880.f, 160.f), FVector(16.f, 6.f, 14.f), FLinearColor(.24f, .166f, .082f), FText::FromString(TEXT("查看值班铃")), FVector::ZeroVector, 180.f, TEXT("值班铃"));
 	SpawnProp(ENightPropId::FaceSwitch, W(460.f, 1874.f, 130.f), FVector(12.f, 12.f, 20.f), FLinearColor(0.72f, 0.62f, 0.38f), FText::FromString(TEXT("用手拨开开关")), FVector::ZeroVector, -90.f, TEXT("开关"));
 	SpawnProp(ENightPropId::ClosetDoor, W(-300.f, 1500.f, 145.f), FVector(8.f, 68.f, 100.f), DarkWood, FText::FromString(TEXT("打开柜子")), FVector(0.f, 200.f, 0.f), 0.f, TEXT("柜子"));
 	SpawnProp(ENightPropId::ClosetLock, W(-560.f, 1872.f, 120.f), FVector(16.f, 14.f, 24.f), FLinearColor(0.12f, 0.1f, 0.09f), FText::FromString(TEXT("从里面把门带上")), FVector::ZeroVector, 0.f, TEXT("锁"));
@@ -785,16 +841,16 @@ void ANightSchoolDirector::BuildLights()
 	SpawnProp(ENightPropId::ReturnTray, W(-80.f, 1480.f, 100.f), FVector(30.f, 22.f, 8.f), FLinearColor(0.2f, 0.22f, 0.2f), FText::FromString(TEXT("把三样东西放到托盘上")), FVector::ZeroVector, -90.f, TEXT("托盘"));
 	SpawnProp(ENightPropId::EssayDorm, Dorm(-945.f, 550.f, 43.f), FVector(18.f, 14.f, 3.f), Paper, FText::FromString(TEXT("捡起床下的作文")), FVector::ZeroVector, 0.f, FString());
 	SpawnProp(ENightPropId::EssayShop, W(1850.f, 260.f, 100.f), FVector(18.f, 14.f, 3.f), Paper, FText::FromString(TEXT("捡起半页作文")), FVector::ZeroVector, -90.f, TEXT("同桌"));
-	SpawnProp(ENightPropId::EssayGrade, W(1480.f, 960.f, 119.f), FVector(18.f, 14.f, 3.f), Paper, FText::FromString(TEXT("捡起没交的作文")), FVector::ZeroVector, 180.f, TEXT("镜头"));
+	SpawnProp(ENightPropId::EssayGrade, W(1480.f, 960.f, 119.f), FVector(18.f, 14.f, 3.f), Paper, FText::FromString(TEXT("捡起没交的作文")), FVector::ZeroVector, 180.f, FString());
 	SpawnProp(ENightPropId::EssayBench, W(720.f, 1600.f, 90.f), FVector(40.f, 16.f, 16.f), Wood, FText::FromString(TEXT("把三篇作文放上长凳")), FVector::ZeroVector, -90.f, TEXT("长凳"));
 	SpawnProp(ENightPropId::SodaShop, W(1516.f, 253.f, 112.f), FVector(10.f, 10.f, 18.f), FLinearColor(0.15f, 0.38f, 0.18f), FText::FromString(TEXT("再拿一瓶汽水")), FVector::ZeroVector, 180.f, TEXT("汽水"));
 	SpawnProp(ENightPropId::LureShop, W(1750.f, 620.f, 46.f), FVector(28.f, 28.f, 2.f), Concrete, FText::FromString(TEXT("放下汽水")), FVector::ZeroVector, 180.f, TEXT("地砖"));
 	SpawnProp(ENightPropId::LureNotice, W(1600.f, 1580.f, 46.f), FVector(28.f, 28.f, 2.f), Concrete, FText::FromString(TEXT("放下汽水")), FVector::ZeroVector, -90.f, TEXT("地砖"));
 	SpawnProp(ENightPropId::SpareCell, W(190.f, 1260.f, 100.f), FVector(10.f, 8.f, 14.f), FLinearColor(0.2f, 0.32f, 0.18f), FText::FromString(TEXT("拿走备用电池")), FVector::ZeroVector, -90.f, TEXT("电池"));
-	SpawnProp(ENightPropId::CallDoor, W(-1100.f, -1000.f, 145.f), FVector(8.f, 68.f, 100.f), DarkWood, FText::FromString(TEXT("进入通话间")), FVector(0.f, -200.f, 0.f), 0.f, TEXT("通话间"));
-	SpawnProp(ENightPropId::CallA, W(-1900.f, -1200.f, 110.f), FVector(20.f, 14.f, 4.f), Paper, FText::FromString(TEXT("读清晨那通")), FVector::ZeroVector, 90.f, TEXT("清晨"));
-	SpawnProp(ENightPropId::CallB, W(-1500.f, -900.f, 110.f), FVector(20.f, 14.f, 4.f), Paper, FText::FromString(TEXT("读锁屏那通")), FVector::ZeroVector, 0.f, TEXT("锁屏"));
-	SpawnProp(ENightPropId::CallC, W(-1800.f, -750.f, 110.f), FVector(20.f, 14.f, 4.f), Paper, FText::FromString(TEXT("读镜头那通")), FVector::ZeroVector, -90.f, TEXT("镜头"));
+	SpawnProp(ENightPropId::CallDoor, W(-1100.f, -1000.f, 145.f), FVector(8.f, 68.f, 100.f), DarkWood, FText::FromString(TEXT("打开档案室的门")), FVector(0.f, -200.f, 0.f), 0.f, TEXT("档案室"));
+	SpawnProp(ENightPropId::CallA, W(-1900.f, -1200.f, 110.f), FVector(20.f, 14.f, 4.f), Paper, FText::FromString(TEXT("读来电登记")), FVector::ZeroVector, 90.f, TEXT("来电登记"));
+	SpawnProp(ENightPropId::CallB, W(-1500.f, -900.f, 110.f), FVector(20.f, 14.f, 4.f), Paper, FText::FromString(TEXT("读临时换座记录")), FVector::ZeroVector, 0.f, TEXT("临时换座"));
+	SpawnProp(ENightPropId::CallC, W(-1800.f, -750.f, 110.f), FVector(20.f, 14.f, 4.f), Paper, FText::FromString(TEXT("读回寝复核记录")), FVector::ZeroVector, -90.f, TEXT("回寝复核"));
 	SpawnProp(ENightPropId::StampCall, W(-1600.f, -1100.f, 100.f), FVector(22.f, 16.f, 8.f), Wood, FText::FromString(TEXT("盖上第三章的章")), FVector::ZeroVector, 90.f, TEXT("章"));
 	SpawnProp(ENightPropId::StampDuty, W(-829.f, -1224.f, 124.f), FVector(18.f, 14.f, 8.f), Wood, FText::FromString(TEXT("盖上第二章的章")), FVector::ZeroVector, 90.f, TEXT("章"));
 	SpawnProp(ENightPropId::StampAnte, W(-225.f, -548.f, 94.f), FVector(28.f, 20.f, 6.f), Wood, FText::FromString(TEXT("把第一章的章印按上")), FVector::ZeroVector, 90.f, FString());
@@ -1075,9 +1131,11 @@ int32 ANightSchoolDirector::ChartCount() const
 
 void ANightSchoolDirector::GrantSeals()
 {
-	if (bCameraCovered && !bSeal1Set)
+	if (bCameraCovered && bPhoneRead && bPuzzle1 && CallCount() >= 3 && DutyCount() >= 3 && !bSeal1Set && !bSeal1Held)
 	{
 		bSeal1Held = true;
+		SpawnHallGhosts();
+		ShowStatus(TEXT("拿到第一枚章印。回前厅木板盖章。"), 4.2f);
 	}
 	if (bSatAlone && !bSeal2Set)
 	{
@@ -1133,9 +1191,10 @@ void ANightSchoolDirector::BuildRooms()
 	AddRoom(TEXT("Stair2"), -2220.f, -582.f, -320.f, -433.f, TEXT("二楼平台"), 1, false);
 	AddRoom(TEXT("Stair3"), -2220.f, -582.f, -320.f, -433.f, TEXT("三楼平台"), 2, false);
 	AddRoom(TEXT("Dorm"), -1050.f, 50.f, -350.f, 750.f, TEXT("203 宿舍"), 1);
+	AddRoom(TEXT("Dorm201"), -2200.f, 35.f, -1190.f, 750.f, TEXT("201 宿舍"), 1, false);
 	AddRoom(TEXT("Duty"), -1050.f, -1350.f, -400.f, -650.f, TEXT("值班室"));
 	AddRoom(TEXT("Laundry"), -280.f, -1350.f, 250.f, -650.f, TEXT("洗衣间"));
-	AddRoom(TEXT("Call"), -2150.f, -1350.f, -1150.f, -650.f, TEXT("通话间"));
+	AddRoom(TEXT("Call"), -2150.f, -1350.f, -1150.f, -650.f, TEXT("档案室"));
 	AddRoom(TEXT("Locker"), -1050.f, 850.f, -350.f, 1350.f, TEXT("储物柜"));
 	AddRoom(TEXT("Hall"), -250.f, 50.f, 250.f, 950.f, TEXT("走廊"));
 	AddRoom(TEXT("Class"), 350.f, 50.f, 1150.f, 750.f, TEXT("教室"));
@@ -1154,6 +1213,10 @@ void ANightSchoolDirector::BuildRooms()
 	AddRoom(TEXT("Porch"), 2380.f, 40.f, 2840.f, 760.f, TEXT("门廊"));
 	AddRoom(TEXT("Shed"), 2960.f, 40.f, 3460.f, 760.f, TEXT("车棚"));
 	AddRoom(TEXT("Read"), -980.f, 58.f, -445.f, 735.f, TEXT("旧阅览室"), 2);
+	AddRoom(TEXT("RulesPassage"), -828.f, 780.f, -652.f, 1110.f, TEXT("书架暗道"), 2, false);
+	AddRoom(TEXT("RulesRoom"), -1050.f, 1110.f, -370.f, 1770.f, TEXT("夜间宿舍"), 2, false);
+	AddRoom(TEXT("StudyAnnex"), -215.f, 50.f, 720.f, 549.f, TEXT("临时自习室"), 2, false);
+	AddRoom(TEXT("WashAnnex"), -100.f, 815.f, 535.f, 1260.f, TEXT("旧盥洗室"), 2, false);
 }
 
 void ANightSchoolDirector::BuildSelfFigure()
@@ -1322,6 +1385,14 @@ void ANightSchoolDirector::BeginRoomPreview(FNightRoomView& Room)
 	{
 		return;
 	}
+	if (Room.Id != TEXT("DormExterior") && Room.Id != TEXT("Ante") && Room.Id != TEXT("Dorm"))
+	{
+		if (APlayerCameraManager* Camera = Controller->PlayerCameraManager)
+		{
+			Camera->StartCameraFade(.23f, 0.f, .55f, FLinearColor::Black, false, false);
+		}
+		return;
+	}
 	if (!PreviewCamera)
 	{
 		FActorSpawnParameters Params;
@@ -1351,7 +1422,6 @@ void ANightSchoolDirector::BeginRoomPreview(FNightRoomView& Room)
 			W(318.f, -305.f, 237.f), W(322.f, -305.f, 224.f)};
 		PreviewLook = PreviewLookPoints[0];
 		PreviewDuration = 8.8f;
-		PreviewCaption = TEXT("夜深了。宿舍门口还亮着一盏灯。按 Tab 跳过。");
 	}
 	else if (Room.Id == TEXT("Ante"))
 	{
@@ -1359,8 +1429,7 @@ void ANightSchoolDirector::BeginRoomPreview(FNightRoomView& Room)
 		PreviewLookPoints = {W(-165.f, -530.f, 128.f), W(-694.f, -388.f, 130.f),
 			W(-1100.f, NightSchool::StairEntryY, 153.f)};
 		PreviewLook = PreviewLookPoints[0];
-		PreviewDuration = 6.2f;
-		PreviewCaption = TEXT("一楼前厅。接待柜靠南墙，去 203 宿舍要走西侧楼梯。按 Tab 跳过。");
+		PreviewDuration = 3.f;
 	}
 	else if (Room.Id == TEXT("Dorm"))
 	{
@@ -1368,25 +1437,7 @@ void ANightSchoolDirector::BeginRoomPreview(FNightRoomView& Room)
 		PreviewPoints = {Dorm(-695.f, 73.f, 174.f), Dorm(-626.f, 232.f, 170.f), Dorm(-619.f, 420.f, 172.f)};
 		PreviewLookPoints = {Dorm(-976.f, 220.f, 116.f), Dorm(-886.f, 470.f, 123.f), Dorm(-751.f, 676.f, 153.f)};
 		PreviewLook = PreviewLookPoints[0];
-		PreviewDuration = 5.8f;
-		PreviewCaption = TEXT("二楼 203。床头柜上的手机还亮着。按 Tab 跳过。");
-	}
-	else
-	{
-		const double EyeZ = Room.Bounds.Min.Z + 137.0;
-		const float Width = Room.Bounds.Max.X - Room.Bounds.Min.X;
-		const float Depth = Room.Bounds.Max.Y - Room.Bounds.Min.Y;
-		const float InsetX = FMath::Clamp(Width * 0.18f, 36.f, 90.f);
-		const float InsetY = FMath::Clamp(Depth * 0.18f, 36.f, 90.f);
-		const float X0 = Room.Bounds.Min.X + InsetX;
-		const float X1 = Room.Bounds.Max.X - InsetX;
-		const float Y0 = Room.Bounds.Min.Y + InsetY;
-		const float Y1 = Room.Bounds.Max.Y - InsetY;
-		PreviewPoints = {FVector(X0, Y0, EyeZ), FVector(X1, Y1, EyeZ)};
-		const FVector Center = Room.Bounds.GetCenter();
-		PreviewLook = FVector(Center.X, Center.Y, EyeZ - 50.f);
-		PreviewDuration = 5.8f;
-		PreviewCaption = FString::Printf(TEXT("第一次走进%s。镜头把这间屋走一遍。按 Tab 跳过。"), *Room.Name);
+		PreviewDuration = 2.8f;
 	}
 	PreviewTime = 0.f;
 	bPreviewReturning = false;
@@ -1485,12 +1536,20 @@ void ANightSchoolDirector::Tick(float DeltaSeconds)
 		StatusLine.Reset();
 	}
 	FearLock = FMath::Max(0.f, FearLock - DeltaSeconds);
+	CheckpointRecoveryGrace = FMath::Max(0.f, CheckpointRecoveryGrace - DeltaSeconds);
 	GrantSeals();
 	EnsureOpeningCheckpoint();
+	if (!IsEnding() && Fear >= 100.f)
+	{
+		RecoverCheckpoint(TEXT("心神已耗尽"));
+		return;
+	}
 	PreviewHold = FMath::Max(0.f, PreviewHold - DeltaSeconds);
 	TickPreview(DeltaSeconds);
 	TryBeginPreview();
 	TickPuzzle(DeltaSeconds);
+	TickRulesQuest(DeltaSeconds);
+	TickAnnexRulesRooms();
 	TickCampus(Time, DeltaSeconds);
 	if (!IsEnding() && !bNoteOpen && !bPreviewing)
 	{
@@ -1500,9 +1559,10 @@ void ANightSchoolDirector::Tick(float DeltaSeconds)
 	{
 		if (!IsEnding() && !bNoteOpen && !bPreviewing)
 		{
-			if (!bCameraCovered && IsInDorm(Current->GetActorLocation()))
+			if (CheckpointRecoveryGrace <= 0.f && bPhoneRead && !bCameraCovered && IsInDorm(Current->GetActorLocation())
+				&& FVector::DistSquared2D(Current->GetActorLocation(), NightSchool::Dorm(-679.f, 774.f, 174.f)) < FMath::Square(195.f))
 			{
-				const float Rate = bWearingEarplugs ? 3.f : 6.f;
+				const float Rate = bWearingEarplugs ? 1.3f : 2.6f;
 				Fear = FMath::Min(100.f, Fear + DeltaSeconds * Rate);
 				if (Fear >= 70.f && !bPressureWarned)
 				{
@@ -1517,6 +1577,12 @@ void ANightSchoolDirector::Tick(float DeltaSeconds)
 		}
 	}
 
+	if (!IsEnding() && Fear >= 100.f)
+	{
+		RecoverCheckpoint(TEXT("心神已耗尽"));
+		return;
+	}
+	TickAutoCheckpoint();
 	if (DroneWave && DroneWave->GetAvailableAudioByteCount() < 22050 * static_cast<int32>(sizeof(int16)))
 	{
 		QueueDrone(0.5f);
@@ -1536,7 +1602,7 @@ bool ANightSchoolDirector::IsInWarmLight(const FVector& Location) const
 	return false;
 }
 
-void ANightSchoolDirector::ShowNote(const TCHAR* InTitle, const TCHAR* InBody)
+void ANightSchoolDirector::ShowNote(const TCHAR* InTitle, const TCHAR* InBody, ENightIllustration Illustration)
 {
 	if (IsEnding())
 	{
@@ -1544,6 +1610,7 @@ void ANightSchoolDirector::ShowNote(const TCHAR* InTitle, const TCHAR* InBody)
 	}
 	NoteTitle = InTitle ? InTitle : TEXT("");
 	NoteBody = InBody ? InBody : TEXT("");
+	NoteIllustration = Illustration;
 	bNoteOpen = true;
 	if (ANightSchoolCharacter* Current = Player())
 	{
@@ -1562,6 +1629,7 @@ void ANightSchoolDirector::CloseNote()
 	bNoteOpen = false;
 	NoteTitle.Reset();
 	NoteBody.Reset();
+	NoteIllustration = ENightIllustration::None;
 	if (ANightSchoolCharacter* Current = Player())
 	{
 		Current->SetReading(false);
@@ -1619,41 +1687,60 @@ int32 ANightSchoolDirector::GetChapterIndex() const
 	return 6;
 }
 
-FString ANightSchoolDirector::GetPreviewLine() const
+void ANightSchoolDirector::BuildBackpack(TArray<FNightSchoolBagItem>& Items) const
 {
-	return bPreviewing ? PreviewCaption : FString();
+	Items.Reset();
+	auto Add = [&Items](bool bHeld, const TCHAR* Name, const TCHAR* Detail)
+	{
+		if (bHeld)
+		{
+			Items.Add({Name, Detail});
+		}
+	};
+	if (bHasEarplugs)
+	{
+		Items.Add({TEXT("耳塞"), bWearingEarplugs ? TEXT("已戴上。减弱声响，也更难被发现。") : TEXT("收在包里，想用时再戴上。"), 1, ENightBagAction::Earplugs});
+	}
+	Add(bHasCloth, NightSchoolStory::ClothTitle(), NightSchoolStory::ClothBody());
+	if (Rules.bKeyPicked)
+	{
+		Items.Add({TEXT("宿舍备用钥匙"), TEXT("可以打开旧阅览室后方和侧面的门。"), 1, ENightBagAction::None, true});
+	}
+	if (Rules.Batteries > 0)
+	{
+		Items.Add({TEXT("手电筒电池"), TEXT("手动安装一节可补充 35% 电量。"), Rules.Batteries, ENightBagAction::Battery, true});
+	}
+	Add(bHasSideKey && !bSideOpen, TEXT("门房钥匙"), TEXT("可以开后仓东墙的门。"));
+	Add(bHasSoda, TEXT("未开封的汽水"), TEXT("可放在带交互提示的地砖上，用声音引开巡逻者。"));
+	Add(bHasExam, TEXT("旧试卷"), NightSchoolStory::ExamBody());
+	Add(bCoin, TEXT("硬币"), NightSchoolStory::CoinBody());
+	Add(bLedgerHeld, TEXT("请客账本"), NightSchoolStory::LedgerBody());
+	Add(bHasPencil, TEXT("林小满的铅笔盒"), NightSchoolStory::PencilBody());
+	Add(bHasBus, TEXT("林小满的月票"), NightSchoolStory::BusBody());
+	Add(bHasTime, TEXT("林小满的课表"), NightSchoolStory::TimeBody());
+	Add(bEssayDorm && !bEssaysKept, TEXT("作文《晚饭》"), NightSchoolStory::EssayBodyA());
+	Add(bEssayShop && !bEssaysKept, TEXT("作文《同桌》"), NightSchoolStory::EssayBodyB());
+	Add(bEssayGrade && !bEssaysKept, TEXT("作文《如果名单合上》"), NightSchoolStory::EssayBodyC());
+	const int32 Stamps = static_cast<int32>(bSeal1Held) + bSeal2Held + bSeal3Held + bSeal4Held + bSeal5Held;
+	if (Stamps > 0)
+	{
+		Items.Add({TEXT("章印"), TEXT("在任务指引标出的位置使用。"), Stamps});
+	}
 }
 
-FString ANightSchoolDirector::GetItemsLine() const
+void ANightSchoolDirector::ToggleEarplugs()
 {
-	FString Line;
-	auto Append = [&Line](const TCHAR* Word)
+	if (bHasEarplugs && !IsEnding())
 	{
-		if (!Line.IsEmpty())
-		{
-			Line += TEXT("  ");
-		}
-		Line += Word;
-	};
-	if (bWearingEarplugs) Append(TEXT("耳塞戴着"));
-	else if (bHasEarplugs) Append(TEXT("耳塞在手里"));
-	if (bHasCloth) Append(TEXT("镜头布"));
-	if (bHasSideKey && !bSideOpen) Append(TEXT("门房钥匙"));
-	if (bHasSoda) Append(TEXT("汽水"));
-	if (bHasExam) Append(TEXT("试卷"));
-	if (bCoin) Append(TEXT("硬币"));
-	if (bLedgerHeld) Append(TEXT("账本"));
-	if (bHasPencil) Append(TEXT("笔袋"));
-	if (bHasBus) Append(TEXT("月票"));
-	if (bHasTime) Append(TEXT("课表"));
-	if (!bEssaysKept && EssayCount() > 0) Append(TEXT("作文"));
-	if (bSeal1Held || bSeal2Held || bSeal3Held || bSeal4Held || bSeal5Held) Append(TEXT("章印"));
-	return Line.IsEmpty() ? TEXT("空的") : Line;
+		bWearingEarplugs = !bWearingEarplugs;
+		RefreshEarplugPrompt();
+		ShowStatus(bWearingEarplugs ? TEXT("已戴上耳塞。") : TEXT("已取下耳塞。"), 2.4f);
+	}
 }
 
 void ANightSchoolDirector::OnCaughtByApparition()
 {
-	if (IsEnding())
+	if (IsEnding() || CheckpointRecoveryGrace > 0.f || Fear >= 100.f)
 	{
 		return;
 	}
@@ -1673,13 +1760,22 @@ void ANightSchoolDirector::OnCaughtByApparition()
 
 void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 {
-	if (!Prop || IsEnding())
+	if (!Prop || IsEnding() || HandleRulesProp(*Prop) || HandleAnnexRulesProp(*Prop))
 	{
 		return;
 	}
+	auto Take = [this, Prop](const TCHAR* Name)
+	{
+		Prop->Consume();
+		ShowStatus(FString::Printf(TEXT("已放入背包 · %s"), Name), 3.f);
+	};
 	switch (Prop->GetPropId())
 	{
 	case ENightPropId::Phone:
+		if (!bPhoneRead)
+		{
+			RequestAutoCheckpoint(TEXT("DormMemo"), TEXT("203 · 读完晚归转告"));
+		}
 		bPhoneRead = true;
 		ShowNote(NightSchoolStory::PhoneTitle(), NightSchoolStory::PhoneBody());
 		break;
@@ -1687,70 +1783,61 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 		if (!bHasEarplugs)
 		{
 			bHasEarplugs = true;
-			bWearingEarplugs = true;
-			RefreshEarplugPrompt();
-			ShowNote(NightSchoolStory::EarplugTitle(), NightSchoolStory::EarplugBody());
+			Prop->Consume();
+			ToggleEarplugs();
+			ShowStatus(TEXT("已拿到并戴上耳塞。可在背包取下。"), 3.6f);
 			break;
 		}
-		bWearingEarplugs = !bWearingEarplugs;
-		RefreshEarplugPrompt();
-		ShowStatus(bWearingEarplugs ? TEXT("耳塞回到耳朵里。世界远了一点。") : TEXT("你把耳塞拿下来。声音重新贴着头皮。"), 3.4f);
+		ToggleEarplugs();
 		break;
 	case ENightPropId::LensCloth:
-		if (!bPuzzle1 && bPhoneRead && DutyCount() >= 3 && CallCount() >= 3)
-		{
-			ShowNote(TEXT("抽屉"), TEXT("三环还没对上。数字写在通话间的墙上。八十秒，它们会走过来。拨不完就退回印台。"));
-			break;
-		}
-		if (!bPhoneRead || DutyCount() < 3 || CallCount() < 3)
-		{
-			ShowNote(TEXT("抽屉"), NightSchoolStory::ClothEarly());
-			break;
-		}
 		bHasCloth = true;
-		Prop->Consume();
-		ShowNote(NightSchoolStory::ClothTitle(), NightSchoolStory::ClothBody());
+		Take(NightSchoolStory::ClothTitle());
 		break;
 	case ENightPropId::DormCamera:
 		if (!bHasCloth)
 		{
-			ShowNote(TEXT("红点"), TEXT("红点对着床。镜头布在南边值班室的抽屉里，如果还没拿。布只能盖这一只。"));
+			ShowStatus(TEXT("擦拭布在一楼值班室的办公桌抽屉里。"), 3.5f);
 			break;
 		}
 		bHasCloth = false;
 		bCameraCovered = true;
-		bSeal1Held = true;
-		SpawnHallGhosts();
 		Prop->Consume();
-		ShowNote(TEXT("红点"), NightSchoolStory::CameraBody());
-		ShowStatus(TEXT("章印在你身上。按到前厅的木板上，走廊才开。"), 6.f);
+		ShowStatus(TEXT("床位牌上的旧红圈已擦掉。"), 3.f);
+		GrantSeals();
 		break;
 	case ENightPropId::DormEntrance:
+	case ENightPropId::Dorm201Door:
+	case ENightPropId::Dorm203Door:
 		Prop->OpenDoor();
-		if (!bPhoneRead)
+		if (Prop->GetPropId() == ENightPropId::DormEntrance && !bPhoneRead)
 		{
-			ShowStatus(TEXT("穿过前厅走西侧楼梯。二楼 203 的手机还亮着。"), 6.f);
+			ShowStatus(TEXT("从前厅西侧楼梯上楼。二楼 203 的桌上有张转告单。"), 5.f);
 		}
 		break;
 	case ENightPropId::DormSignIn:
 		ShowNote(TEXT("宿舍签到表"), TEXT("晚归请在此登记。\n\n日期　房号　姓名　返楼时间\n\n下面几行已经洇湿。最末一栏留了个空格。"));
 		break;
 	case ENightPropId::DormAnnouncement:
-		ShowNote(TEXT("宿舍公告"), TEXT("本楼 22:30 熄灯。晚归请先在门口签到。\n\n熄灯后请勿在走廊逗留。听见敲门，请先确认门外是谁。\n\n宿舍管理室"));
+		ShowNote(TEXT("宿舍公告"), TEXT("本楼 22:30 熄灯。晚归请先在门口签到。\n\n熄灯后请保持安静，不要在走廊逗留。离开宿舍请关门，有事请到值班室。听见敲门，请先确认门外是谁。\n\n宿舍管理室"), ENightIllustration::DormRules);
 		break;
 	case ENightPropId::HallDoor:
 		if (!bSeal1Set)
 		{
-			ShowNote(TEXT("走廊"), TEXT("走廊从里面顶着。镜头盖上以后，章印要先按在前厅的木板上。"));
+			ShowStatus(TEXT("先核对晚归记录，擦掉 203 床位牌的红圈，再回前厅盖章。"), 4.f);
 			break;
 		}
 		bHallOpen = true;
 		Prop->OpenDoor();
 		break;
 	case ENightPropId::Soda:
+		if (bHasSoda)
+		{
+			ShowStatus(TEXT("已经带着一瓶汽水。"), 2.6f);
+			break;
+		}
 		bHasSoda = true;
-		Prop->Consume();
-		ShowNote(TEXT("汽水"), TEXT("一瓶没开封的汽水，瓶壁是凉的。放在走廊、教室、小卖部、北廊或长榜的地砖上，气泡会响大约十八秒。谁听见谁就走过去。它打不碎谁，也伤不了你。"));
+		Take(TEXT("汽水"));
 		break;
 	case ENightPropId::LureHall:
 	case ENightPropId::LureClass:
@@ -1761,17 +1848,17 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 		{
 			if (bShopOpen && !bShopSodaTaken)
 			{
-				ShowNote(TEXT("地砖"), TEXT("汽水不在你手里。宿舍东墙的架子上有一瓶。小卖部柜台边还有一瓶，如果还没拿。它只能响一会儿，打不了人。"));
+				ShowStatus(TEXT("需要汽水。203 的架子和小卖部柜台各有一瓶。"), 3.5f);
 			}
 			else
 			{
-				ShowNote(TEXT("地砖"), NightSchoolStory::SodaNeed());
+				ShowStatus(TEXT("背包里没有汽水。"), 2.8f);
 			}
 			break;
 		}
 		if (!bGhostsSpawned)
 		{
-			ShowNote(TEXT("地砖"), NightSchoolStory::SodaEarly());
+			ShowStatus(NightSchoolStory::SodaEarly(), 3.8f);
 			break;
 		}
 		{
@@ -1790,31 +1877,30 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::UnwantedDesk:
 		if (NoteCount() >= 4 && ClassCount() >= 3 && !bPuzzle2)
 		{
-			ShowNote(TEXT("空位"), TEXT("教室墙上的三个数字还没拨完。人还在教室里走。八十秒。"));
+			ShowStatus(TEXT("先解开教室的三环。"), 3.2f);
 			break;
 		}
 		if (NoteCount() < 4 || ClassCount() < 3)
 		{
-			ShowNote(TEXT("空位"), NightSchoolStory::DeskEarly());
+			ShowStatus(TEXT("先读四张条子和三页班级记录。"), 3.5f);
 			break;
 		}
 		bSatAlone = true;
-		ShowNote(NightSchoolStory::DeskTitle(), NightSchoolStory::DeskBody());
+		ShowNote(NightSchoolStory::DeskTitle(), NightSchoolStory::DeskBody(), ENightIllustration::EmptySeat);
 		break;
 	case ENightPropId::ExamPaper:
 		bHasExam = true;
-		Prop->Consume();
-		ShowNote(NightSchoolStory::ExamTitle(), NightSchoolStory::ExamBody());
+		Take(TEXT("旧试卷"));
 		break;
 	case ENightPropId::HideScore:
 		if (bExamGiven)
 		{
-			ShowNote(NightSchoolStory::HideScoreTitle(), TEXT("卷子已经放在办公室门口。抽屉改变不了这件事。"));
+			ShowStatus(TEXT("试卷已经交到办公室。"), 3.f);
 			break;
 		}
 		if (!bHasExam)
 		{
-			ShowNote(NightSchoolStory::HideScoreTitle(), NightSchoolStory::HideScoreEmpty());
+			ShowStatus(TEXT("手上没有试卷。"), 2.8f);
 			break;
 		}
 		ShowNote(NightSchoolStory::HideScoreTitle(), NightSchoolStory::HideScoreBody());
@@ -1822,12 +1908,12 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::OfficeDoor:
 		if (!bSatAlone || !bLedgerPosted || !bSeal3Set || (!bHasExam && !bExamGiven))
 		{
-			ShowNote(TEXT("办公室"), NightSchoolStory::LockedOffice());
+			ShowStatus(TEXT("办公室还锁着。先完成当前的章印任务。"), 3.8f);
 			break;
 		}
 		if (!bPuzzle8)
 		{
-			ShowNote(TEXT("办公室"), TEXT("走廊那组环还没对上。甲在教室，乙在通话间，丙在小卖部。八十秒。人还在走廊里走。"));
+			ShowStatus(TEXT("先解开走廊的三环。线索在教室、档案室和小卖部。"), 4.f);
 			break;
 		}
 		if (!bExamGiven)
@@ -1857,12 +1943,12 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::InfirmaryDoor:
 		if (bTeacherRead && MinutesCount() >= 3 && NoticeCount() >= 8 && bSeal5Set && !bPuzzle5)
 		{
-			ShowNote(TEXT("校医室"), TEXT("长榜墙上的三个数字还没拨完。榜上的人还在走。八十秒。"));
+			ShowStatus(TEXT("先解开长榜展室的三环。"), 3.4f);
 			break;
 		}
 		if (!bTeacherRead || MinutesCount() < 3 || NoticeCount() < 8 || !bSeal5Set)
 		{
-			ShowNote(TEXT("校医室"), NightSchoolStory::LockedInfirmary());
+			ShowStatus(TEXT("先把第五枚章印盖回 203。"), 3.5f);
 			break;
 		}
 		bInfirmaryOpen = true;
@@ -1902,7 +1988,7 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::LightDoor:
 		if (!bZhouHeard)
 		{
-			ShowNote(TEXT("光"), NightSchoolStory::LockedLight());
+			ShowStatus(TEXT("先去校医室听周先生把话说完。"), 3.6f);
 			break;
 		}
 		bLightOpen = true;
@@ -1914,27 +2000,27 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::FaceSwitch:
 		if (!bZhouHeard)
 		{
-			ShowNote(TEXT("开关"), NightSchoolStory::NeedZhou());
+			ShowStatus(TEXT("先去校医室找周先生。"), 3.2f);
 			break;
 		}
 		if (bWearingEarplugs)
 		{
-			ShowNote(TEXT("开关"), NightSchoolStory::NeedEarplugsOff());
+			ShowStatus(NightSchoolStory::NeedEarplugsOff(), 3.6f);
 			break;
 		}
 		if (!bSatAlone)
 		{
-			ShowNote(TEXT("开关"), NightSchoolStory::NeedSit());
+			ShowStatus(TEXT("先回教室坐一次那个空位。"), 3.2f);
 			break;
 		}
 		if (!bExamGiven)
 		{
-			ShowNote(TEXT("开关"), NightSchoolStory::NeedExam());
+			ShowStatus(TEXT("先把旧试卷交到办公室。"), 3.2f);
 			break;
 		}
 		if (!bSawSelf)
 		{
-			ShowNote(TEXT("开关"), NightSchoolStory::NeedSelf());
+			ShowStatus(TEXT("先看清光里站着的人。"), 3.2f);
 			break;
 		}
 		TriggerEnding(ENightEnding::InnerLight);
@@ -1942,7 +2028,7 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::ClosetDoor:
 		if (!bZhouHeard)
 		{
-			ShowNote(TEXT("柜子"), NightSchoolStory::LockedCloset());
+			ShowStatus(TEXT("先听周先生说完两扇门的事。"), 3.2f);
 			break;
 		}
 		bClosetOpen = true;
@@ -1951,7 +2037,7 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::ClosetLock:
 		if (!bZhouHeard)
 		{
-			ShowNote(TEXT("柜子"), NightSchoolStory::LockedCloset());
+			ShowStatus(TEXT("先听周先生说完两扇门的事。"), 3.2f);
 			break;
 		}
 		bClosetOpen = true;
@@ -1972,16 +2058,15 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::Coin:
 		if (!bPuzzle7)
 		{
-			ShowNote(TEXT("铁盒"), TEXT("三个环还没对上。甲写在前厅，乙在洗衣间，丙在南甬。拨的时候宿舍里会有人走。八十秒。"));
+			ShowStatus(TEXT("铁盒还锁着。三条线索在前厅、洗衣间和南甬。"), 4.f);
 			break;
 		}
 		bCoin = true;
-		Prop->Consume();
-		ShowNote(NightSchoolStory::CoinTitle(), NightSchoolStory::CoinBody());
+		Take(TEXT("硬币"));
 		break;
 	case ENightPropId::NoteSeat:
 		bNoteSeat = true;
-		ShowNote(NightSchoolStory::NoteSeatTitle(), NightSchoolStory::NoteSeatBody());
+		ShowNote(NightSchoolStory::NoteSeatTitle(), NightSchoolStory::NoteSeatBody(), ENightIllustration::EmptySeat);
 		break;
 	case ENightPropId::NoteHall:
 		bNoteHall = true;
@@ -1998,7 +2083,7 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::ShopDoor:
 		if (!bCoin && !bShopOpen)
 		{
-			ShowNote(TEXT("小卖部"), NightSchoolStory::ShopLocked());
+			ShowStatus(TEXT("卷帘需要一枚硬币。看看 203 的铁盒。"), 3.8f);
 			break;
 		}
 		bCoin = false;
@@ -2009,19 +2094,8 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 		ShowStatus(TEXT("卷帘上去了。这不是请客。账在柜台底下。"), 4.5f);
 		break;
 	case ENightPropId::Ledger:
-		if (ReceiptCount() >= 3 && !bPuzzle3)
-		{
-			ShowNote(TEXT("账本"), TEXT("小卖部墙上的三个数字还没拨完。账还在货架之间。八十秒。"));
-			break;
-		}
-		if (ReceiptCount() < 3)
-		{
-			ShowNote(TEXT("账本"), NightSchoolStory::NeedReceipts());
-			break;
-		}
 		bLedgerHeld = true;
-		Prop->Consume();
-		ShowNote(NightSchoolStory::LedgerTitle(), NightSchoolStory::LedgerBody());
+		Take(TEXT("请客账本"));
 		break;
 	case ENightPropId::LedgerBoard:
 		if (!bSeal2Set)
@@ -2036,6 +2110,11 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 		}
 		if (!bLedgerPosted)
 		{
+			if (ReceiptCount() < 3 || !bPuzzle3)
+			{
+				ShowStatus(TEXT("核对三张收据并解开小卖部的三环后，再把账本贴出来。"), 3.6f);
+				break;
+			}
 			bLedgerPosted = true;
 			bLedgerHeld = false;
 		}
@@ -2044,7 +2123,7 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::GradeDoor:
 		if (!bTeacherRead)
 		{
-			ShowNote(TEXT("年级组"), NightSchoolStory::GradeLocked());
+			ShowStatus(TEXT("先看完办公室的批注和梁老师的字条。"), 3.6f);
 			break;
 		}
 		bGradeOpen = true;
@@ -2082,27 +2161,24 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::PencilCase:
 		if (!bHasExam && !bExamGiven)
 		{
-			ShowNote(TEXT("储物柜"), NightSchoolStory::LockerHint());
+			ShowStatus(TEXT("柜子要用旧试卷上的分数。"), 3.2f);
 			break;
 		}
 		bHasPencil = true;
-		Prop->Consume();
-		ShowNote(NightSchoolStory::PencilTitle(), NightSchoolStory::PencilBody());
+		Take(TEXT("林小满的铅笔盒"));
 		break;
 	case ENightPropId::BusPass:
 		bHasBus = true;
-		Prop->Consume();
-		ShowNote(NightSchoolStory::BusTitle(), NightSchoolStory::BusBody());
+		Take(TEXT("林小满的月票"));
 		break;
 	case ENightPropId::Timetable:
 		bHasTime = true;
-		Prop->Consume();
-		ShowNote(NightSchoolStory::TimeTitle(), NightSchoolStory::TimeBody());
+		Take(TEXT("林小满的课表"));
 		break;
 	case ENightPropId::ComputerDoor:
 		if (!bZhouIntro)
 		{
-			ShowNote(TEXT("微机室"), NightSchoolStory::ComputerLocked());
+			ShowStatus(TEXT("先和校医室里的周先生谈谈。"), 3.3f);
 			break;
 		}
 		bComputerOpen = true;
@@ -2112,12 +2188,12 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::ReturnTray:
 		if (bItemsReturned)
 		{
-			ShowNote(TEXT("托盘"), NightSchoolStory::TrayDone());
+			ShowStatus(TEXT("林小满的遗留物已经放回托盘。"), 3.3f);
 			break;
 		}
 		if (!HasAllItems())
 		{
-			ShowNote(TEXT("托盘"), NightSchoolStory::TrayMissing());
+			ShowStatus(TEXT("需要集齐林小满的铅笔盒、月票和课表。"), 3.5f);
 			break;
 		}
 		bItemsReturned = true;
@@ -2128,31 +2204,28 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 		{
 			ZhouProp->SetPrompt(FText::FromString(TEXT("听周先生把两扇门说完")));
 		}
-		ShowNote(TEXT("托盘"), NightSchoolStory::TrayDone());
+		ShowStatus(TEXT("林小满的遗留物已经放回托盘。"), 3.3f);
 		break;
 	case ENightPropId::EssayDorm:
 		bEssayDorm = true;
-		Prop->Consume();
-		ShowNote(NightSchoolStory::EssayTitleA(), NightSchoolStory::EssayBodyA());
+		Take(TEXT("作文《晚饭》"));
 		break;
 	case ENightPropId::EssayShop:
 		bEssayShop = true;
-		Prop->Consume();
-		ShowNote(NightSchoolStory::EssayTitleB(), NightSchoolStory::EssayBodyB());
+		Take(TEXT("作文《同桌》"));
 		break;
 	case ENightPropId::EssayGrade:
 		bEssayGrade = true;
-		Prop->Consume();
-		ShowNote(NightSchoolStory::EssayTitleC(), NightSchoolStory::EssayBodyC());
+		Take(TEXT("作文《如果名单合上》"));
 		break;
 	case ENightPropId::EssayBench:
 		if (EssayCount() < 3)
 		{
-			ShowNote(TEXT("长凳"), NightSchoolStory::EssayBenchBody());
+			ShowStatus(TEXT("找齐三篇作文后再放到长凳上。"), 3.3f);
 			break;
 		}
 		bEssaysKept = true;
-		ShowNote(TEXT("长凳"), TEXT("三篇都在长凳上了。它们会跟你走到门口，如果那扇门是你选的。不放也行。开关不认作文。"));
+		ShowStatus(TEXT("三篇作文已放到长凳上。"), 3.5f);
 		break;
 	case ENightPropId::SodaShop:
 		if (bHasSoda)
@@ -2162,8 +2235,7 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 		}
 		bShopSodaTaken = true;
 		bHasSoda = true;
-		Prop->Consume();
-		ShowNote(TEXT("汽水"), TEXT("柜台边还有一瓶，瓶壁一样凉。地砖在走廊、教室、小卖部、北廊和长榜。十八秒，谁听见谁走过去。打不了人。"));
+		Take(TEXT("汽水"));
 		break;
 	case ENightPropId::SpareCell:
 		bSpareTaken = true;
@@ -2216,7 +2288,7 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::StoreDoor:
 		if (!bShopOpen)
 		{
-			ShowNote(TEXT("后仓"), NightSchoolStory::StoreLocked());
+			ShowStatus(TEXT("后仓锁着。先完成当前的章印任务。"), 3.2f);
 			break;
 		}
 		bStoreOpen = true;
@@ -2256,7 +2328,7 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::AnnexDoor:
 		if (!bGradeOpen || !bSeal4Set)
 		{
-			ShowNote(TEXT("长榜"), NightSchoolStory::AnnexLocked());
+			ShowStatus(TEXT("先核对年级组的记录，并把第四枚章印盖回教室。"), 4.f);
 			break;
 		}
 		bAnnexOpen = true;
@@ -2278,57 +2350,62 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::StampAnte:
 		if (!bSeal1Held || bSeal1Set)
 		{
-			ShowNote(TEXT("木板"), bSeal1Set ? NightSchoolStory::StampDone1() : NightSchoolStory::StampIdle());
+			ShowStatus(bSeal1Set ? TEXT("这里已经盖过章。") : TEXT("还没有这里需要的章印。"), 3.f);
 			break;
 		}
 		bSeal1Held = false;
 		bSeal1Set = true;
+		RequestAutoCheckpoint(TEXT("Seal1"), TEXT("第一枚章印 · 前厅"));
 		bHallOpen = true;
 		if (ANightSchoolProp* Door = FindProp(ENightPropId::HallDoor))
 		{
 			Door->OpenDoor();
 		}
-		ShowNote(TEXT("第一章"), NightSchoolStory::StampDone1());
+		ShowStatus(TEXT("第一枚章印已盖下。前厅的走廊门开了。"), 4.f);
 		break;
 	case ENightPropId::StampDuty:
 		if (!bSeal2Held || bSeal2Set)
 		{
-			ShowNote(TEXT("章"), bSeal2Set ? NightSchoolStory::StampDone2() : NightSchoolStory::StampIdle());
+			ShowStatus(bSeal2Set ? TEXT("这里已经盖过章。") : TEXT("还没有这里需要的章印。"), 3.f);
 			break;
 		}
 		bSeal2Held = false;
 		bSeal2Set = true;
-		ShowNote(TEXT("第二章"), NightSchoolStory::StampDone2());
+		RequestAutoCheckpoint(TEXT("Seal2"), TEXT("第二枚章印 · 值班室"));
+		ShowStatus(TEXT("第二枚章印已盖下。可以去布告栏贴账本。"), 4.f);
 		break;
 	case ENightPropId::StampCall:
 		if (!bSeal3Held || bSeal3Set)
 		{
-			ShowNote(TEXT("章"), bSeal3Set ? NightSchoolStory::StampDone3() : NightSchoolStory::StampIdle());
+			ShowStatus(bSeal3Set ? TEXT("这里已经盖过章。") : TEXT("还没有这里需要的章印。"), 3.f);
 			break;
 		}
 		bSeal3Held = false;
 		bSeal3Set = true;
-		ShowNote(TEXT("第三章"), NightSchoolStory::StampDone3());
+		RequestAutoCheckpoint(TEXT("Seal3"), TEXT("第三枚章印 · 档案室"));
+		ShowStatus(TEXT("第三枚章印已盖下。可以去办公室交卷。"), 4.f);
 		break;
 	case ENightPropId::StampClass:
 		if (!bSeal4Held || bSeal4Set)
 		{
-			ShowNote(TEXT("章"), bSeal4Set ? NightSchoolStory::StampDone4() : NightSchoolStory::StampIdle());
+			ShowStatus(bSeal4Set ? TEXT("这里已经盖过章。") : TEXT("还没有这里需要的章印。"), 3.f);
 			break;
 		}
 		bSeal4Held = false;
 		bSeal4Set = true;
-		ShowNote(TEXT("第四章"), NightSchoolStory::StampDone4());
+		RequestAutoCheckpoint(TEXT("Seal4"), TEXT("第四枚章印 · 教室"));
+		ShowStatus(TEXT("第四枚章印已盖下。三楼长榜展室可以调查了。"), 4.f);
 		break;
 	case ENightPropId::StampDorm:
 		if (!bSeal5Held || bSeal5Set)
 		{
-			ShowNote(TEXT("章"), bSeal5Set ? NightSchoolStory::StampDone5() : NightSchoolStory::StampIdle());
+			ShowStatus(bSeal5Set ? TEXT("这里已经盖过章。") : TEXT("还没有这里需要的章印。"), 3.f);
 			break;
 		}
 		bSeal5Held = false;
 		bSeal5Set = true;
-		ShowNote(TEXT("第五章"), NightSchoolStory::StampDone5());
+		RequestAutoCheckpoint(TEXT("Seal5"), TEXT("第五枚章印 · 203"));
+		ShowStatus(TEXT("第五枚章印已盖下。去一楼校医室。"), 4.f);
 		break;
 	case ENightPropId::SelfFigure:
 		bSawSelf = true;
@@ -2336,8 +2413,7 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 		break;
 	case ENightPropId::SideKey:
 		bHasSideKey = true;
-		Prop->Consume();
-		ShowNote(TEXT("门房钥匙"), TEXT("后仓东墙有一扇不在章印上的门。钥匙只开那一扇。它不是新的一章，也不是第三扇门。"));
+		Take(TEXT("门房钥匙"));
 		break;
 	case ENightPropId::SouthDoor:
 		Prop->OpenDoor();
@@ -2349,7 +2425,7 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::SideDoor:
 		if (!bHasSideKey && !bSideOpen)
 		{
-			ShowNote(TEXT("东门"), TEXT("锁是好的。钥匙在南甬尽头，如果还没捡。这扇门不认章印。"));
+			ShowStatus(TEXT("需要门房钥匙。它在南甬尽头。"), 3.5f);
 			break;
 		}
 		bSideOpen = true;
@@ -2363,7 +2439,7 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 	case ENightPropId::ReadDoor:
 		if (!bPuzzle9)
 		{
-			ShowNote(TEXT("旧阅览室"), TEXT("车棚的三只环还没对上。甲在二楼 203，乙在三楼长榜，丙在一楼校医室。"));
+			ShowStatus(TEXT("先解开车棚的三环。线索在 203、长榜和校医室。"), 3.8f);
 			break;
 		}
 		TryOpenReadingRoom();
@@ -2422,7 +2498,14 @@ void ANightSchoolDirector::HandleProp(ANightSchoolProp* Prop)
 		UseDialConfirm(Prop);
 		break;
 	case ENightPropId::DialClue:
-		ShowNote(TEXT("墙上的数字"), *Prop->GetMarker().ToString());
+		if (Prop->GetMarker() == TEXT("P1Clue"))
+		{
+			ReadArchiveInstructions();
+		}
+		else
+		{
+			ShowNote(TEXT("墙上的数字"), *Prop->GetMarker().ToString());
+		}
 		break;
 	default:
 		break;

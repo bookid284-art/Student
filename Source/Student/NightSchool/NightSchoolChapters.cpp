@@ -6,7 +6,7 @@ namespace NightSchoolStory
 	{
 		switch (Chapter)
 		{
-		case 1: return TEXT("第一章  未接。电话先响。镜头还亮着。");
+		case 1: return TEXT("第一章  晚归。值班室送来一张转告单。");
 		case 2: return TEXT("第二章  空位。没有人把书包放上来。");
 		case 3: return TEXT("第三章  请客。硬币只负责让你看见那本账。");
 		case 4: return TEXT("第四章  恨铁。思路在，后两问空着。");
@@ -16,22 +16,22 @@ namespace NightSchoolStory
 		}
 	}
 
-	const TCHAR* CallTitleA() { return TEXT("通话记录 · 清晨"); }
+	const TCHAR* CallTitleA() { return TEXT("档案记录 · 来电登记"); }
 	const TCHAR* CallBodyA()
 	{
-		return TEXT("许桂芳的声音很清醒。她问昨夜刷了几页，问定位为什么在宿舍而不是教室。她没有问睡了没有。\n\n她说手机不要关定位。关了她会再打来。你没有接。录音把后半句留在这里：夏夏，妈妈只有你一个。\n\n这不是第一通。西边这间通话间把没被接起来的声音收成了纸。");
+		return TEXT("22:14，许桂芳打到一楼值班电话。她问许知夏晚自习到底做了几页题，请老师明早在办公室核实。\n\n接听一栏是老吴。学生留言一栏空着。他在页脚写：熄灯后不召学生下楼接听，记下转告事项，次日交接。");
 	}
 
-	const TCHAR* CallTitleB() { return TEXT("通话记录 · 锁屏"); }
+	const TCHAR* CallTitleB() { return TEXT("档案记录 · 临时换座"); }
 	const TCHAR* CallBodyB()
 	{
-		return TEXT("第二通更短。她说屏幕她可以从自己那边锁上，锁上你就没法再看那些没用的东西。她说的没用，包括同学传来的一张课表。\n\n你后来在洗衣间看见林小满的课表。那是另一章的东西。这一页只记下：电子设备不在你手里，在她手里。\n\n她没有骂出声。安静比骂更占地方。");
+		return TEXT("晚自习第三节临时换了座位。教室的新座次没抄进值班室的表，于是许知夏在两张纸上一边被写成借座，一边被记成缺席。\n\n有人把更正写在了一张课表背面。纸已经从档案里取走，下面只剩一点铅笔印。");
 	}
 
-	const TCHAR* CallTitleC() { return TEXT("通话记录 · 镜头"); }
+	const TCHAR* CallTitleC() { return TEXT("档案记录 · 回寝复核"); }
 	const TCHAR* CallBodyC()
 	{
-		return TEXT("第三通她已经不跟你说了。她像在跟一个会记下来的人说：摄像头对着床就行，我只要看见他在。\n\n老吴的记录里写过，他当天没有立刻答应。后来还是装了。这一页把那句“只要看见他在”留在抽屉外面，是为了让你自己听见。\n\n三页都读完，再去看值班室。布还在抽屉里。");
+		return TEXT("点名表先记了待核，后来补签证实 203 的人已经归寝。老吴签了更正，红圈却留在了床位牌上。\n\n抽屉有擦牌用的布。原记录就存在档案柜里。老吴说，先看档案室南墙的操作便签，记住柜子的编号，再碰屋子中间的确认台。");
 	}
 
 	const TCHAR* ClassLogTitleA() { return TEXT("班级日志 · 座位"); }
@@ -61,7 +61,7 @@ namespace NightSchoolStory
 	const TCHAR* ReceiptTitleB() { return TEXT("收据 · 缺席"); }
 	const TCHAR* ReceiptBodyB()
 	{
-		return TEXT("第二张的时间，你在宿舍接一通未接来电，人没有下楼。小票仍然写着你的名字，后面跟着“下次双倍”。\n\n下次两个字比金额重。它让请客变成一条会自己长出来的走廊。你把纸叠好。它该和账本一起被看见，而不是再被收进后仓。");
+		return TEXT("第二张的时间，你在宿舍查寝，签过名后就没下楼。小票仍然写着你的名字，后面跟着“下次双倍”。\n\n下次两个字比金额重。它让请客变成一条会自己长出来的走廊。你把纸叠好。它该和账本一起被看见，而不是再被收进后仓。");
 	}
 
 	const TCHAR* ReceiptTitleC() { return TEXT("收据 · 背面"); }
@@ -85,7 +85,7 @@ namespace NightSchoolStory
 	const TCHAR* DraftTitleC() { return TEXT("改卷批注 · 三"); }
 	const TCHAR* DraftBodyC()
 	{
-		return TEXT("第三页是给自己的。梁老师写：家长会上我说摄像头有助于学习。我说完就后悔了半句，没有收回。\n\n半句后悔还是恨。它解释不了镜头，只说明他也知道那句话不该出口。三页看完，他留在桌上的字条才会把年级组打开。");
+		return TEXT("这页是梁老师留给自己的。家长会上他说公布点名和成绩有助于督促学生。散会后他把这句话划了一遍，痕迹还是很清楚。\n\n三页看完，再去读办公室桌上的字条。");
 	}
 
 	const TCHAR* NoticeTitleE() { return TEXT("长榜 · 五"); }
@@ -97,7 +97,7 @@ namespace NightSchoolStory
 	const TCHAR* NoticeTitleF() { return TEXT("长榜 · 六"); }
 	const TCHAR* NoticeBodyF()
 	{
-		return TEXT("有人用手机拍过空位。照片没有贴在这里，说明文字还在：座位长期空置，建议班主任关注。关注两个字下面没有写你的名字，可座位号是你的。\n\n关注如果只变成另一只镜头，就还是第一章里那通没接的电话。");
+		return TEXT("告示只写了座位号：长期空置，建议班主任核实。那是你的座位。另一张请假单就在下面，理由写得很仔细，却没有盖章。");
 	}
 
 	const TCHAR* NoticeTitleG() { return TEXT("长榜 · 七"); }
@@ -109,7 +109,7 @@ namespace NightSchoolStory
 	const TCHAR* NoticeTitleH() { return TEXT("长榜 · 八"); }
 	const TCHAR* NoticeBodyH()
 	{
-		return TEXT("最后一张很短：校医室不按名次开门。\n\n八张都读完的时候，章印会回到你身上。它要送回宿舍，送到那只已经盖住的镜头旁边。不是再被看一次。是把这一章从榜上拿下来，亲手放到你自己的床位边上。");
+		return TEXT("最后一张很短：校医室不按名次开门。\n\n八张都读完的时候，章印会回到你身上。它要送回宿舍，送到擦干净的床位牌旁。不是再被看一次。是把这一章从榜上拿下来，亲手放到你自己的床位边上。");
 	}
 
 	const TCHAR* ChartTitleA() { return TEXT("旧病历 · 物品"); }
@@ -147,7 +147,7 @@ namespace NightSchoolStory
 
 	const TCHAR* StampDone3()
 	{
-		return TEXT("第三章的章印盖进了通话间。那些没接的电话还在纸上，章印没有把它们擦掉。\n\n办公室现在肯收卷子。分数仍然不会改。");
+		return TEXT("第三章的章印盖进了档案室。那几条家长转告还在纸上，章印没有把它们擦掉。\n\n办公室现在肯收卷子。分数仍然不会改。");
 	}
 
 	const TCHAR* StampDone4()
@@ -157,7 +157,7 @@ namespace NightSchoolStory
 
 	const TCHAR* StampDone5()
 	{
-		return TEXT("第五章的章印放回了盖住的镜头旁边。红点还在布底下跳。榜上的名字没有因此消失。\n\n校医室现在可以进。先看周先生的三页旧病历，再叫他。");
+		return TEXT("第五章的章印放回了床位牌旁边。旧红圈已经擦去。榜上的名字没有因此消失。\n\n校医室现在可以进。先看周先生的三页旧病历，再叫他。");
 	}
 
 	const TCHAR* SelfTitle() { return TEXT("你自己"); }

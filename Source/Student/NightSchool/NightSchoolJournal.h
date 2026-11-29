@@ -34,3 +34,19 @@ struct FNightSchoolJournalRoom
 	FString Name;
 	FBox Bounds;
 };
+
+enum class ENightBagAction : uint8
+{
+	None,
+	Earplugs,
+	Battery
+};
+
+struct FNightSchoolBagItem
+{
+	FString Name;
+	FString Detail;
+	int32 Count = 1;
+	ENightBagAction Action = ENightBagAction::None;
+	bool bShowToolsIllustration = false;
+};

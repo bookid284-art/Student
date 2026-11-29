@@ -1,5 +1,6 @@
 #include "NightSchool/NightSchoolSlate.h"
 
+#include "Engine/Texture2D.h"
 #include "GameFramework/PlayerController.h"
 #include "Input/Reply.h"
 #include "Brushes/SlateColorBrush.h"
@@ -11,6 +12,8 @@
 #include "NightSchool/NightSchoolStory.h"
 #include "Rendering/DrawElementTypes.h"
 #include "Styling/CoreStyle.h"
+#include "UObject/StrongObjectPtr.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -41,6 +44,12 @@ namespace
 	const FLinearColor Panel = Tone(TEXT("202C33"));
 	const FLinearColor Selected = Tone(TEXT("344650"));
 	const FLinearColor Glass(0.010f, 0.017f, 0.021f, 0.9f);
+
+	struct FIllustrationBrush
+	{
+		TStrongObjectPtr<UTexture2D> Texture;
+		FSlateBrush Brush;
+	};
 
 	const FSlateBrush* Solid()
 	{
@@ -308,7 +317,7 @@ namespace
 			{
 				Rect(3, Point(Destination.GetValue()) - FVector2f(4.f), FVector2f(8.f), Ochre);
 			}
-			Rect(4, Point(Player) + FVector2f(-3.f, 3.f), FVector2f(6.f), Sage);
+			Rect(4, Point(Player) - FVector2f(3.f), FVector2f(6.f), Sage);
 			FSlateDrawElement::MakeText(Out, Layer + 4,
 				Geo.ToPaintGeometry(FVector2f(22.f), FSlateLayoutTransform(FVector2f(Size.X - 23.f, 7.f))),
 				TEXT("北"), NightSchoolArt::FontInfo(12.f), ESlateDrawEffect::None, Muted);
@@ -336,14 +345,10 @@ public:
 		[
 			SNew(SOverlay)
 			+ SOverlay::Slot()[SAssignNew(PlayHud, SOverlay)]
-			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(26.f, 26.f, 26.f, 35.f)
-			[
-				SAssignNew(PreviewLayer, SBorder).Visibility(EVisibility::Collapsed)
-				.BorderImage(Solid()).BorderBackgroundColor(Glass).Padding(FMargin(18.f, 9.f))
-				[SNew(SBox).MaxDesiredWidth(660.f)[BindText(Preview, 16.f, Ink, FString(), true)]]
-			]
 			+ SOverlay::Slot()[MakeReader()]
 			+ SOverlay::Slot()[MakeJournal()]
+			+ SOverlay::Slot()[MakeBackpack()]
+			+ SOverlay::Slot()[MakeCheckpointMenu()]
 			+ SOverlay::Slot()[MakeEnding()]
 		];
 		MakePlayHud();
@@ -361,16 +366,96 @@ public:
 			return FReply::Unhandled();
 		}
 		const FKey Key = Event.GetKey();
-		if (Player->IsReading() && (Key == EKeys::Tab || Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right))
+		Player->SetGamepadInputActive(Key.IsGamepadKey());
+		const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
+		const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
+		if (Player->IsEnded())
 		{
-			if (!Event.IsRepeat())
+			if (bUp || bDown)
 			{
-				if (ANightSchoolDirector* Story = Director.Get())
-				{
-					Story->CloseNote();
-				}
+				ScrollPanel(EndingScroll, bUp ? -1 : 1);
+				return FReply::Handled();
 			}
-			return FReply::Handled();
+			if (Key == EKeys::R || Key == EKeys::Gamepad_FaceButton_Bottom)
+			{
+				if (!Event.IsRepeat())
+				{
+					Player->RequestRestart();
+				}
+				return FReply::Handled();
+			}
+			return FReply::Unhandled();
+		}
+		if (Player->IsSaveMenuOpen())
+		{
+			if (Key == EKeys::L || Key == EKeys::Escape || Key == EKeys::Tab || Key == EKeys::Gamepad_Special_Right
+				|| Key == EKeys::Gamepad_FaceButton_Right)
+			{
+				if (!Event.IsRepeat())
+				{
+					Player->SetSaveMenuOpen(false);
+				}
+				return FReply::Handled();
+			}
+			if (bUp || bDown)
+			{
+				SelectCheckpoint(SaveSelection + (bUp ? -1 : 1));
+				return FReply::Handled();
+			}
+			if (!Event.IsRepeat() && (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom))
+			{
+				ReadCheckpointSelection();
+				return FReply::Handled();
+			}
+			return FReply::Unhandled();
+		}
+		if (Player->IsBackpackOpen())
+		{
+			if (Key == EKeys::I || Key == EKeys::Escape || Key == EKeys::Tab
+				|| Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_RightThumbstick)
+			{
+				if (!Event.IsRepeat())
+				{
+					Player->SetBackpackOpen(false);
+				}
+				return FReply::Handled();
+			}
+			if (bUp || bDown)
+			{
+				ScrollPanel(BagScroll, bUp ? -1 : 1);
+				return FReply::Handled();
+			}
+			if (!Event.IsRepeat() && (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom))
+			{
+				ToggleBagEarplugs();
+				return FReply::Handled();
+			}
+			if (!Event.IsRepeat() && (Key == EKeys::E || Key == EKeys::Gamepad_FaceButton_Left))
+			{
+				UseBagBattery();
+				return FReply::Handled();
+			}
+			return FReply::Unhandled();
+		}
+		if (Player->IsReading())
+		{
+			if (bUp || bDown)
+			{
+				ScrollPanel(NoteScroll, bUp ? -1 : 1);
+				return FReply::Handled();
+			}
+			if (Key == EKeys::Tab || Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right)
+			{
+				if (!Event.IsRepeat())
+				{
+					if (ANightSchoolDirector* Story = Director.Get())
+					{
+						Story->CloseNote();
+					}
+				}
+				return FReply::Handled();
+			}
+			return FReply::Unhandled();
 		}
 		if (!Player->IsJournalOpen())
 		{
@@ -390,18 +475,9 @@ public:
 			SwitchTab(Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right);
 			return FReply::Handled();
 		}
-		if (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_DPad_Down)
+		if (bSideTab && (bUp || bDown))
 		{
-			const int32 Direction = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up ? -1 : 1;
-			if (bSideTab)
-			{
-				MoveSelection(Direction);
-			}
-			else
-			{
-				StepScroll->SetScrollOffset(FMath::Clamp(StepScroll->GetScrollOffset() + Direction * 62.f,
-					0.f, FMath::Max(0.f, StepScroll->GetScrollOffsetOfEnd())));
-			}
+			MoveSelection(bUp ? -1 : 1);
 			return FReply::Handled();
 		}
 		if (Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom)
@@ -438,35 +514,76 @@ public:
 		const bool bReading = Story->IsNoteOpen() && !bEnding;
 		const bool bPreviewing = Story->IsPreviewing() && !bEnding;
 		const bool bJournal = Player->IsJournalOpen() && !bEnding;
-		PlayHud->SetVisibility(Show(!bEnding && !bReading && !bPreviewing && !bJournal));
-		PreviewLayer->SetVisibility(Show(bPreviewing));
+		const bool bBackpack = Player->IsBackpackOpen() && !bEnding;
+		const bool bSaves = Player->IsSaveMenuOpen() && !bEnding;
+		const bool bPad = Player->UsesGamepadHints();
+		PlayHud->SetVisibility(!bEnding && !bReading && !bPreviewing && !bJournal && !bBackpack && !bSaves
+			? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
 		JournalLayer->SetVisibility(bJournal ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
+		BagLayer->SetVisibility(bBackpack ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
+		SaveLayer->SetVisibility(bSaves ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
 		NoteLayer->SetVisibility(bReading ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
 		EndingLayer->SetVisibility(Show(bEnding));
+		if (bSaves && !bSaveMenuWasOpen)
+		{
+			SaveCover->SetContent(Artwork(ENightIllustration::KeyArt));
+			SelectCheckpoint(0);
+		}
+		bSaveMenuWasOpen = bSaves;
+		if (bSaves)
+		{
+			Update(SaveKeys, bPad ? TEXT("十字键  选择     A  读取     B / Menu  返回")
+				: TEXT("方向键  选择     Enter  读取     L / Esc  返回"));
+			PadControls->SetVisibility(Show(bPad));
+		}
 
 		if (bEnding)
 		{
+			Update(EndingKeys, bPad ? TEXT("十字键上下  滚动   A  重新开始") : TEXT("R  重新开始"));
 			Update(EndingTitle, Story->GetEndingTitle());
 			Update(EndingBody, Story->GetEndingBody());
+			const ENightIllustration Art = Story->GetEnding() == ENightEnding::Sealed
+				? ENightIllustration::MotherCall : ENightIllustration::DormCorridor;
+			if (Art != EndingArt)
+			{
+				EndingArt = Art;
+				TSharedRef<SVerticalBox> PanelArtwork = SNew(SVerticalBox)
+					+ SVerticalBox::Slot().FillHeight(1.f)[Artwork(Art)];
+				if (Art == ENightIllustration::MotherCall)
+				{
+					PanelArtwork->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 8.f, 0.f, 0.f)
+					[
+						Text(13.f, Muted, TEXT("来电意象"))
+					];
+				}
+				EndingPicture->SetContent(PanelArtwork);
+				EndingPicture->SetVisibility(EVisibility::HitTestInvisible);
+			}
 			return;
 		}
 		if (bReading)
 		{
+			Update(NoteKeys, bPad ? TEXT("十字键上下  滚动   B  合上") : TEXT("Tab / Esc  合上"));
 			Update(NoteTitle, Story->GetNoteTitle());
+			const ENightIllustration Art = Story->GetNoteIllustration();
+			if (Art != ReaderArt)
+			{
+				ReaderArt = Art;
+				NotePicture->SetContent(Artwork(Art));
+				NotePicture->SetVisibility(Show(Art != ENightIllustration::None));
+				NoteFrame->SetWidthOverride(Art == ENightIllustration::None ? 635.f : 880.f);
+			}
 			if (NoteBody->GetText().ToString() != Story->GetNoteBody())
 			{
 				Update(NoteBody, Story->GetNoteBody());
 				NoteScroll->ScrollToStart();
 			}
 		}
-		if (bPreviewing)
-		{
-			Update(Preview, Story->GetPreviewLine());
-		}
 		if (Now >= RefreshAt || (bJournal && !bJournalWasOpen))
 		{
 			RefreshAt = Now + 0.18;
 			Story->BuildJournal(Entries);
+			Story->GetJournalRooms(KnownRooms);
 			CurrentChapter = Story->GetChapterIndex();
 			TimedObjective = Story->GetTimedObjective();
 			UpdateObjectiveToast(Now);
@@ -479,51 +596,140 @@ public:
 				bSideTab = Tracked && Tracked->Chapter == 0;
 				const FNightSchoolJournalEntry* Main = MainEntry();
 				Selection = Tracked ? Tracked->Id : Main ? Main->Id : NAME_None;
-				Story->GetJournalRooms(KnownRooms);
-				Update(Inventory, Story->GetItemsLine());
 				RebuildJournal();
 			}
 			Update(JournalKeys, Player->UsesGamepadHints()
-				? (bSideTab ? TEXT("方向键  选择 / 切换     A  追踪     B  返回")
-					: TEXT("上下键  滚动     左右键  切换     A  追踪     B  返回"))
+				? (bSideTab ? TEXT("十字键  选择 / 切换     A  追踪     B / View  返回")
+					: TEXT("十字键左右  切换     A  追踪     B / View  返回"))
 				: (bSideTab ? TEXT("上下键  选择     左右键  切换     Enter  追踪     J / Esc  返回")
-					: TEXT("上下键  滚动     左右键  切换     Enter  追踪     J / Esc  返回")));
+					: TEXT("左右键  切换     Enter  追踪     J / Esc  返回")));
 		}
 		bJournalWasOpen = bJournal;
-		if (!bReading && !bPreviewing && !bJournal)
+		if (bBackpack && !bBagWasOpen)
+		{
+			BagPortrait->SetContent(Artwork(ENightIllustration::Protagonist));
+			BagScroll->ScrollToStart();
+			RebuildBackpack();
+		}
+		bBagWasOpen = bBackpack;
+		if (bBackpack)
+		{
+			Update(BagKeys, bPad ? PadBagKeys : KeyboardBagKeys);
+		}
+		if (!bReading && !bPreviewing && !bJournal && !bBackpack && !bSaves)
 		{
 			UpdatePlayHud(*Player, *Story, Now);
 		}
 	}
 
 private:
+	static void ScrollPanel(const TSharedPtr<SScrollBox>& ScrollBox, int32 Direction)
+	{
+		ScrollBox->SetScrollOffset(FMath::Clamp(ScrollBox->GetScrollOffset() + Direction * 64.f,
+			0.f, FMath::Max(0.f, ScrollBox->GetScrollOffsetOfEnd())));
+	}
+
+	TSharedRef<SWidget> Artwork(ENightIllustration Art)
+	{
+		if (Art == ENightIllustration::None)
+		{
+			return SNullWidget::NullWidget;
+		}
+		struct FAsset
+		{
+			const TCHAR* Name;
+			FVector2D SourceSize;
+		};
+		// Texture compilation can temporarily report the square placeholder's dimensions.
+		static const FAsset Assets[] =
+		{
+			{TEXT(""), FVector2D::ZeroVector},
+			{TEXT("KeyArt"), FVector2D(1672, 941)},
+			{TEXT("ReadingRoom"), FVector2D(1672, 941)},
+			{TEXT("StudyRoom"), FVector2D(1672, 941)},
+			{TEXT("Washroom"), FVector2D(1672, 941)},
+			{TEXT("DormCorridor"), FVector2D(1914, 822)},
+			{TEXT("DormRules"), FVector2D(1086, 1448)},
+			{TEXT("Protagonist"), FVector2D(1086, 1448)},
+			{TEXT("KeyAndBatteries"), FVector2D(1254, 1254)},
+			{TEXT("EmptySeat"), FVector2D(1672, 941)},
+			{TEXT("MotherCall"), FVector2D(1086, 1448)}
+		};
+		static_assert(UE_ARRAY_COUNT(Assets) == static_cast<int32>(ENightIllustration::Count));
+		TUniquePtr<FIllustrationBrush>& Entry = Illustrations.FindOrAdd(Art);
+		if (!Entry)
+		{
+			Entry = MakeUnique<FIllustrationBrush>();
+			const FAsset& Asset = Assets[static_cast<int32>(Art)];
+			const FString Path = FString::Printf(TEXT("/Game/NightSchool/Illustrations/T_%s.T_%s"), Asset.Name, Asset.Name);
+			if (UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, *Path))
+			{
+				Entry->Texture.Reset(Texture);
+				Entry->Brush.SetResourceObject(Texture);
+				Entry->Brush.SetImageSize(Asset.SourceSize);
+				Entry->Brush.DrawAs = ESlateBrushDrawType::Image;
+			}
+		}
+		if (!Entry->Texture.Get())
+		{
+			return SNullWidget::NullWidget;
+		}
+		return SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
+			[
+				SNew(SImage).Image(&Entry->Brush)
+			];
+	}
+
 	TSharedRef<SWidget> Choice(const FString& Label, const FLinearColor& Color, const FLinearColor& Back,
-		FOnClicked OnClicked, FMargin Padding = FMargin(12.f, 8.f))
+		FOnClicked OnClicked, FMargin Padding = FMargin(12.f, 8.f), TSharedPtr<STextBlock>* LabelWidget = nullptr)
 	{
 		return SNew(SButton)
 			.ButtonStyle(FCoreStyle::Get(), "NoBorder")
 			.ContentPadding(FMargin(0.f))
 			.OnClicked(OnClicked)
-			[Plate(Back, Padding, Text(16.f, Color, Label))];
+			[Plate(Back, Padding, LabelWidget ? BindText(*LabelWidget, 16.f, Color, Label) : Text(16.f, Color, Label))];
 	}
 
 	void MakePlayHud()
 	{
 		PlayHud->AddSlot()[SAssignNew(Waypoint, SNightSchoolWaypoint).Visibility(EVisibility::HitTestInvisible)];
-		PlayHud->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(22.f, 22.f, 0.f, 0.f)
+		PlayHud->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(22.f, 20.f, 0.f, 0.f)
 		[
-			SAssignNew(ObjectivePane, SBorder).BorderImage(Solid()).BorderBackgroundColor(Glass).Padding(FMargin(12.f, 10.f, 17.f, 10.f))
+			SNew(SBox).WidthOverride(238.f)
 			[
-				SNew(SBox).MinDesiredWidth(230.f).MaxDesiredWidth(315.f)
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[BindText(ObjectiveContext, 13.f, Ochre)]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f)[BindText(Objective, 21.f, Ink, FString(), true)]
-					+ SVerticalBox::Slot().AutoHeight()[BindText(Bearing, 13.f, Muted)]
+					Plate(Glass, FMargin(9.f, 6.f),
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().Padding(1.f, 0.f, 0.f, 4.f)[BindText(MapTitle, 12.f, Muted)]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(SBox).HeightOverride(145.f)
+							[Plate(Surface, FMargin(0.f), SAssignNew(FloorSketch, SNightSchoolFloorSketch))]
+						])
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
+				[
+					SAssignNew(ObjectivePane, SBorder).BorderImage(Solid()).BorderBackgroundColor(Glass).Padding(FMargin(10.f, 7.f))
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()[BindText(ObjectiveContext, 11.f, Ochre)]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)[BindText(Objective, 15.f, Ink, FString(), true)]
+						+ SVerticalBox::Slot().AutoHeight()[BindText(Bearing, 11.f, Muted)]
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 5.f, 0.f, 0.f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, 4.f, 0.f)
+					[HudButton(JournalHint, TEXT("J  任务日志"), false)]
+					+ SHorizontalBox::Slot().FillWidth(.76f)
+					[HudButton(BagHint, TEXT("I  背包"), true)]
 				]
 			]
 		];
-		PlayHud->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f, 23.f, 22.f, 0.f)
+		PlayHud->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f, 20.f, 22.f, 0.f)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
@@ -536,8 +742,38 @@ private:
 		];
 		PlayHud->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(22.f, 22.f, 22.f, 0.f)
 		[
-			SAssignNew(TimerLayer, SBorder).BorderImage(Solid()).BorderBackgroundColor(Glass).Padding(FMargin(19.f, 8.f))
-			[BindText(Timer, 20.f, Rust)]
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[
+				SAssignNew(TimerLayer, SBorder).BorderImage(Solid()).BorderBackgroundColor(Glass).Padding(FMargin(19.f, 8.f))
+				[BindText(Timer, 20.f, Rust)]
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f, 0.f, 0.f)
+			[
+				SAssignNew(ArchiveHintOffer, SBorder).Visibility(EVisibility::Collapsed)
+				.BorderImage(Solid()).BorderBackgroundColor(Glass).Padding(FMargin(13.f, 9.f))
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 7.f)
+					[Text(16.f, Ink, TEXT("需要档案柜的提示吗？"))]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 6.f, 0.f)
+						[ArchiveHintChoice(TEXT("H  看提示"), true, AcceptHint)]
+						+ SHorizontalBox::Slot().AutoWidth()
+						[ArchiveHintChoice(TEXT("N  先不用"), false, DeclineHint)]
+					]
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f, 0.f, 0.f)
+			[
+				SAssignNew(ArchiveHintCard, SBox).WidthOverride(300.f).Visibility(EVisibility::Collapsed)
+				[
+					Plate(Glass, FMargin(12.f, 8.f),
+						Text(15.f, Ochre, TEXT("编号在档案室南墙的操作便签上。按甲、乙、丙拨好三只环，再回屋子中间按确认台。"), true))
+				]
+			]
 		];
 		PlayHud->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[
@@ -551,18 +787,61 @@ private:
 		];
 		PlayHud->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(22.f)
 		[
-			Plate(Glass, FMargin(13.f, 8.f), Meter(TEXT("手电"), Ochre, PowerBar, 74.f, 5.f))
+			Plate(Glass, FMargin(13.f, 8.f), Meter(TEXT("手电"), Ochre, PowerBar, 74.f, 5.f, &FlashlightHint))
 		];
 		PlayHud->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(22.f)
 		[
-			Plate(Glass, FMargin(12.f, 7.f), BindText(JournalHint, 14.f, Ink, TEXT("J   任务日志")))
+			Choice(TEXT("L  存档"), Muted, Glass, FOnClicked::CreateLambda([this]
+			{
+				if (ANightSchoolCharacter* Player = Character.Get())
+				{
+					Player->SetSaveMenuOpen(true);
+				}
+				return FReply::Handled();
+			}), FMargin(12.f, 8.f), &SaveHint)
 		];
 	}
 
-	TSharedRef<SWidget> Meter(const TCHAR* Label, FLinearColor Color, TSharedPtr<SProgressBar>& Bar, float Width, float Height)
+	TSharedRef<SWidget> ArchiveHintChoice(const TCHAR* Label, bool bAccept, TSharedPtr<STextBlock>& HintWidget)
+	{
+		return Choice(Label, bAccept ? Ochre : Muted, bAccept ? Selected : Panel, FOnClicked::CreateLambda([this, bAccept]
+		{
+			if (ANightSchoolDirector* Story = Director.Get())
+			{
+				Story->AnswerArchiveHint(bAccept);
+			}
+			return FReply::Handled();
+		}), FMargin(9.f, 6.f), &HintWidget);
+	}
+
+	TSharedRef<SWidget> HudButton(TSharedPtr<STextBlock>& Label, const TCHAR* TextValue, bool bBag)
+	{
+		return SNew(SButton)
+			.ButtonStyle(FCoreStyle::Get(), "NoBorder")
+			.ContentPadding(FMargin(0.f))
+			.OnClicked_Lambda([this, bBag]
+			{
+				if (ANightSchoolCharacter* Player = Character.Get())
+				{
+					if (bBag)
+					{
+						Player->SetBackpackOpen(true);
+					}
+					else
+					{
+						Player->SetJournalOpen(true);
+					}
+				}
+				return FReply::Handled();
+			})
+			[Plate(Glass, FMargin(9.f, 6.f), BindText(Label, 12.f, Ink, TextValue))];
+	}
+	TSharedRef<SWidget> Meter(const TCHAR* Label, FLinearColor Color, TSharedPtr<SProgressBar>& Bar, float Width, float Height,
+		TSharedPtr<STextBlock>* LabelWidget = nullptr)
 	{
 		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(13.f, Muted, Label)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[LabelWidget ? BindText(*LabelWidget, 13.f, Muted, Label) : Text(13.f, Muted, Label)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10.f, 0.f, 0.f, 0.f)
 			[
 				SNew(SBox).WidthOverride(Width).HeightOverride(Height)
@@ -579,20 +858,29 @@ private:
 				SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
 				[
 					Plate(Surface, FMargin(27.f, 24.f),
-						SNew(SBox).WidthOverride(635.f)
+						SAssignNew(NoteFrame, SBox).WidthOverride(635.f)
 						[
 							SNew(SVerticalBox)
 							+ SVerticalBox::Slot().AutoHeight()[BindText(NoteTitle, 28.f, Ochre)]
 							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f)[Rule()]
 							+ SVerticalBox::Slot().AutoHeight()
 							[
-								SNew(SBox).MaxDesiredHeight(338.f)
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Top)
 								[
-									SAssignNew(NoteScroll, SScrollBox)
-									+ SScrollBox::Slot().Padding(0.f, 3.f, 16.f, 5.f)[BindText(NoteBody, 19.f, Ink, FString(), true)]
+									SNew(SBox).MaxDesiredHeight(338.f)
+									[
+										SAssignNew(NoteScroll, SScrollBox)
+										+ SScrollBox::Slot().Padding(0.f, 3.f, 16.f, 5.f)[BindText(NoteBody, 19.f, Ink, FString(), true)]
+									]
+								]
+								+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top)
+								[
+									SAssignNew(NotePicture, SBox).WidthOverride(255.f).HeightOverride(245.f)
+									.Padding(FMargin(12.f, 0.f, 0.f, 0.f)).Visibility(EVisibility::Collapsed)
 								]
 							]
-							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 18.f, 0.f, 0.f)[Text(13.f, Muted, TEXT("Tab / Esc   合上"))]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 18.f, 0.f, 0.f)[BindText(NoteKeys, 13.f, Muted)]
 						])
 				]
 			];
@@ -606,13 +894,22 @@ private:
 			[
 				SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
 				[
-					SNew(SBox).WidthOverride(735.f)
+					SNew(SBox).WidthOverride(1010.f)
 					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 16.f)[BindText(EndingTitle, 34.f, Ochre)]
-						+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).MaxDesiredHeight(450.f)[
-							SNew(SScrollBox) + SScrollBox::Slot()[BindText(EndingBody, 19.f, Ink, FString(), true)]]]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 23.f, 0.f, 0.f)[Text(14.f, Muted, TEXT("R   重走走廊"))]
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 16.f)[BindText(EndingTitle, 34.f, Ochre)]
+							+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).MaxDesiredHeight(450.f)[
+								SAssignNew(EndingScroll, SScrollBox) + SScrollBox::Slot()[BindText(EndingBody, 19.f, Ink, FString(), true)]]]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 23.f, 0.f, 0.f)[BindText(EndingKeys, 14.f, Muted)]
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(26.f, 0.f, 0.f, 0.f)
+						[
+							SAssignNew(EndingPicture, SBox).WidthOverride(370.f).HeightOverride(380.f)
+							.Visibility(EVisibility::Collapsed)
+						]
 					]
 				]
 			];
@@ -626,7 +923,9 @@ private:
 			[
 				SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
 				[
-					SNew(SBox).WidthOverride(1136.f).HeightOverride(638.f)
+					SNew(SBox)
+					.WidthOverride_Lambda([this] { return FOptionalSize(bSideTab ? 1000.f : 795.f); })
+					.HeightOverride_Lambda([this] { return bSideTab ? FOptionalSize(465.f) : FOptionalSize(); })
 					[
 						Plate(Frame, FMargin(1.f),
 							Plate(Surface, FMargin(22.f, 18.f),
@@ -662,6 +961,278 @@ private:
 			];
 	}
 
+	TSharedRef<SWidget> MakeCheckpointMenu()
+	{
+		return SAssignNew(SaveLayer, SOverlay).Visibility(EVisibility::Collapsed)
+			+ SOverlay::Slot()[Plate(FLinearColor(.003f, .007f, .011f, .76f), FMargin(0.f), SNullWidget::NullWidget)]
+			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(22.f)
+			[
+				SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+				[
+					SNew(SBox).WidthOverride(930.f).HeightOverride(480.f)
+					[
+						Plate(Frame, FMargin(1.f), Plate(Surface, FMargin(22.f, 18.f),
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot().FillWidth(1.f)[Text(28.f, Ink, TEXT("存档列表"))]
+								+ SHorizontalBox::Slot().AutoWidth()[Choice(TEXT("返回"), Muted, Panel,
+									FOnClicked::CreateLambda([this]
+									{
+										if (ANightSchoolCharacter* Player = Character.Get())
+										{
+											Player->SetSaveMenuOpen(false);
+										}
+										return FReply::Handled();
+									}))]
+							]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 10.f)[Rule()]
+							+ SVerticalBox::Slot().FillHeight(1.f)
+							[
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0.f, 0.f, 18.f, 0.f)
+								[
+									SNew(SVerticalBox)
+									+ SVerticalBox::Slot().AutoHeight()
+									[
+										SAssignNew(SaveCover, SBox).WidthOverride(310.f).HeightOverride(175.f)
+										.Visibility(EVisibility::HitTestInvisible)
+									]
+									+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 13.f, 0.f, 0.f)
+									[
+										SAssignNew(PadControls, SBox).WidthOverride(310.f).Visibility(EVisibility::Collapsed)
+										[
+											Text(13.f, Muted, TEXT("左摇杆  移动   右摇杆  镜头\nLS  冲刺   A  跳跃   X  互动   Y  手电\nRB  蹲伏   LT / RT  探身\nView  任务日志   RS  背包"), true)
+										]
+									]
+								]
+								+ SHorizontalBox::Slot().FillWidth(1.f)
+								[
+									SAssignNew(SaveScroll, SScrollBox)
+									+ SScrollBox::Slot().Padding(0.f, 0.f, 8.f, 0.f)[SAssignNew(SaveRows, SVerticalBox)]
+								]
+							]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 9.f, 0.f, 0.f)
+							[
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+								[BindText(SaveKeys, 13.f, Muted)]
+								+ SHorizontalBox::Slot().AutoWidth()
+								[Choice(TEXT("读取选中存档"), Ochre, Selected,
+									FOnClicked::CreateLambda([this] { ReadCheckpointSelection(); return FReply::Handled(); }))]
+							]))
+					]
+				]
+			];
+	}
+
+	void SelectCheckpoint(int32 Index)
+	{
+		SaveRows->ClearChildren();
+		const ANightSchoolDirector* Story = Director.Get();
+		if (!Story || Story->GetCheckpointRecords().IsEmpty())
+		{
+			SaveSelection = INDEX_NONE;
+			SaveRows->AddSlot().AutoHeight().Padding(0.f, 12.f)[Text(17.f, Muted, TEXT("暂无存档。可去红印台保存。"))];
+			return;
+		}
+		const TArray<FNightCheckpointRecord>& Records = Story->GetCheckpointRecords();
+		SaveSelection = FMath::Clamp(Index, 0, Records.Num() - 1);
+		for (int32 Row = 0; Row < Records.Num(); ++Row)
+		{
+			const FNightCheckpointRecord& Record = Records[Row];
+			const bool bSelected = Row == SaveSelection;
+			const FString Timestamp = Record.SavedAt.GetTicks() > 0
+				? Record.SavedAt.ToString(TEXT("%Y-%m-%d %H:%M:%S")) : FString(TEXT("旧版存档"));
+			const FString Detail = FString::Printf(TEXT("%s   ·   %s   ·   心神 %d%%   ·   手电 %d%%"),
+				*Timestamp, *ChapterNumber(Record.Chapter),
+				FMath::RoundToInt(100.f - Record.Snapshot.Fear), FMath::RoundToInt(Record.Snapshot.Battery));
+			TSharedRef<SButton> Button = SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder")
+				.ContentPadding(FMargin(0.f))
+				.OnClicked_Lambda([this, Row] { SelectCheckpoint(Row); return FReply::Handled(); })
+				[
+					Plate(bSelected ? Selected : Panel, FMargin(13.f, 8.f),
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(1.f)[Text(17.f, Ink, Record.Snapshot.RoomName, true)]
+							+ SHorizontalBox::Slot().AutoWidth().Padding(12.f, 0.f, 0.f, 0.f)
+							[Text(13.f, bSelected ? Ochre : Muted, Record.bManual ? TEXT("手动") : TEXT("自动"))]
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)[Text(13.f, Muted, Detail, true)])
+				];
+			SaveRows->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 5.f)[Button];
+			if (bSelected)
+			{
+				SaveScroll->ScrollDescendantIntoView(Button, false, EDescendantScrollDestination::IntoView);
+			}
+		}
+	}
+
+	void ReadCheckpointSelection()
+	{
+		ANightSchoolDirector* Story = Director.Get();
+		if (Story && Story->LoadCheckpointAt(SaveSelection))
+		{
+			if (ANightSchoolCharacter* Player = Character.Get())
+			{
+				Player->SetSaveMenuOpen(false);
+			}
+		}
+	}
+
+	TSharedRef<SWidget> MakeBackpack()
+	{
+		return SAssignNew(BagLayer, SOverlay).Visibility(EVisibility::Collapsed)
+			+ SOverlay::Slot()[Plate(FLinearColor(0.003f, 0.007f, 0.011f, .74f), FMargin(0.f), SNullWidget::NullWidget)]
+			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(22.f)
+			[
+				SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+				[
+					SNew(SBox).WidthOverride(773.f).HeightOverride(428.f)
+					[
+						Plate(Frame, FMargin(1.f), Plate(Surface, FMargin(20.f),
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 11.f)
+							[
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Text(28.f, Ink, TEXT("背包"))]
+								+ SHorizontalBox::Slot().AutoWidth()
+								[
+									Choice(TEXT("返回"), Ink, Panel, FOnClicked::CreateLambda([this]
+									{
+										if (ANightSchoolCharacter* Player = Character.Get())
+										{
+											Player->SetBackpackOpen(false);
+										}
+										return FReply::Handled();
+									}))
+								]
+							]
+							+ SVerticalBox::Slot().AutoHeight()[Rule()]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[BindText(BagCharge, 14.f, Muted)]
+							+ SVerticalBox::Slot().FillHeight(1.f).Padding(0.f, 11.f)
+							[
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0.f, 0.f, 16.f, 0.f)
+								[
+									SAssignNew(BagPortrait, SBox).WidthOverride(166.f).HeightOverride(221.f)
+									.Visibility(EVisibility::HitTestInvisible)
+								]
+								+ SHorizontalBox::Slot().FillWidth(1.f)
+								[
+									SAssignNew(BagScroll, SScrollBox)
+									+ SScrollBox::Slot().Padding(0.f, 0.f, 8.f, 0.f)[SAssignNew(BagRows, SVerticalBox)]
+								]
+							]
+							+ SVerticalBox::Slot().AutoHeight()[BindText(BagKeys, 12.f, Muted)]))
+					]
+				]
+			];
+	}
+
+	void ToggleBagEarplugs()
+	{
+		if (ANightSchoolDirector* Story = Director.Get())
+		{
+			Story->ToggleEarplugs();
+			RebuildBackpack();
+		}
+	}
+
+	void UseBagBattery()
+	{
+		if (ANightSchoolDirector* Story = Director.Get())
+		{
+			Story->UseRulesBattery();
+			RebuildBackpack();
+		}
+	}
+
+	void RebuildBackpack()
+	{
+		const ANightSchoolDirector* Story = Director.Get();
+		const ANightSchoolCharacter* Player = Character.Get();
+		if (!Story || !Player)
+		{
+			return;
+		}
+		TArray<FNightSchoolBagItem> Items;
+		Story->BuildBackpack(Items);
+		BagRows->ClearChildren();
+		const bool bHasEarplugs = Items.ContainsByPredicate([](const FNightSchoolBagItem& Item)
+		{
+			return Item.Action == ENightBagAction::Earplugs;
+		});
+		const bool bHasBattery = Items.ContainsByPredicate([](const FNightSchoolBagItem& Item)
+		{
+			return Item.Action == ENightBagAction::Battery;
+		});
+		const bool bBatteryFull = Player->GetBattery() >= 99.9f;
+		PadBagKeys = TEXT("十字键上下  滚动");
+		KeyboardBagKeys = TEXT("上下键  滚动");
+		if (bHasEarplugs)
+		{
+			PadBagKeys += TEXT("    A  耳塞");
+			KeyboardBagKeys += TEXT("    Enter  耳塞");
+		}
+		if (bHasBattery)
+		{
+			PadBagKeys += TEXT("    X  装电池");
+			KeyboardBagKeys += TEXT("    E  装电池");
+		}
+		PadBagKeys += TEXT("    B / RS  返回");
+		KeyboardBagKeys += TEXT("    I / Esc  返回");
+		Update(BagCharge, FString::Printf(TEXT("手电电量  %d%%"), FMath::RoundToInt(Player->GetBattery())));
+		if (Items.IsEmpty())
+		{
+			BagRows->AddSlot().AutoHeight().Padding(3.f, 9.f)[Text(16.f, Muted, TEXT("背包里还没有物品。"))];
+		}
+		bool bToolsIllustrated = false;
+		for (const FNightSchoolBagItem& Item : Items)
+		{
+			const FString Label = Item.Count > 1 ? FString::Printf(TEXT("%s  ×%d"), *Item.Name, Item.Count) : Item.Name;
+			TSharedRef<SHorizontalBox> Title = SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Text(17.f, Ink, Label)];
+			if (Item.Action == ENightBagAction::Earplugs)
+			{
+				Title->AddSlot().AutoWidth()
+				[
+					Choice(Story->IsWearingEarplugs() ? TEXT("取下") : TEXT("戴上"), Ochre, Selected,
+						FOnClicked::CreateLambda([this] { ToggleBagEarplugs(); return FReply::Handled(); }), FMargin(10.f, 5.f))
+				];
+			}
+			else if (Item.Action == ENightBagAction::Battery)
+			{
+				Title->AddSlot().AutoWidth()
+				[
+					bBatteryFull
+						? StaticCastSharedRef<SWidget>(Text(13.f, Muted, TEXT("电量已满")))
+						: Choice(TEXT("安装一节"), Ochre, Selected,
+							FOnClicked::CreateLambda([this] { UseBagBattery(); return FReply::Handled(); }), FMargin(10.f, 5.f))
+				];
+			}
+			TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+			if (Item.bShowToolsIllustration && !bToolsIllustrated)
+			{
+				Row->AddSlot().AutoWidth().Padding(0.f, 0.f, 10.f, 0.f)
+				[
+					SNew(SBox).WidthOverride(72.f).HeightOverride(72.f)[Artwork(ENightIllustration::KeyAndBatteries)]
+				];
+				bToolsIllustrated = true;
+			}
+			Row->AddSlot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Title]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[Text(14.f, Muted, Item.Detail, true)]
+			];
+			BagRows->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[Plate(Panel, FMargin(12.f, 8.f), Row)];
+		}
+	}
+
 	TSharedRef<SWidget> MakeJournalColumns()
 	{
 		return SNew(SHorizontalBox)
@@ -679,7 +1250,7 @@ private:
 						])
 				]
 			]
-			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, 14.f, 0.f)
+			+ SHorizontalBox::Slot().FillWidth(1.f)
 			[
 				Plate(Panel, FMargin(17.f, 15.f),
 					SNew(SVerticalBox)
@@ -687,31 +1258,8 @@ private:
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)[BindText(EntryTitle, 27.f, Ink)]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 10.f)[BindText(EntrySummary, 16.f, Muted, FString(), true)]
 					+ SVerticalBox::Slot().AutoHeight()[Rule()]
-					+ SVerticalBox::Slot().FillHeight(1.f).Padding(0.f, 10.f, 0.f, 8.f)
-					[
-						SAssignNew(StepScroll, SScrollBox)
-						+ SScrollBox::Slot().Padding(0.f, 0.f, 10.f, 0.f)[SAssignNew(StepRows, SVerticalBox)]
-					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 10.f, 0.f, 8.f)[SAssignNew(StepRows, SVerticalBox)]
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[SAssignNew(TrackButton, SBox)])
-			]
-			+ SHorizontalBox::Slot().AutoWidth()
-			[
-				SNew(SBox).WidthOverride(232.f)
-				[
-					Plate(Panel, FMargin(11.f, 14.f),
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight()[BindText(MapTitle, 16.f, Ink)]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 9.f)
-						[
-							Plate(Surface, FMargin(0.f), SAssignNew(FloorSketch, SNightSchoolFloorSketch))
-						]
-						+ SVerticalBox::Slot().AutoHeight()[Text(12.f, Muted, TEXT("绿色  你的位置    金色  目标"), true)]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 13.f)[Rule()]
-						+ SVerticalBox::Slot().AutoHeight()[Text(16.f, Ink, TEXT("随身物品"))]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 7.f)[BindText(Inventory, 14.f, Muted, FString(), true)]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 15.f, 0.f, 0.f)
-						[Text(13.f, Muted, TEXT("靠近红印台，可用交互键留存进度。"), true)])
-				]
 			];
 	}
 
@@ -740,7 +1288,7 @@ private:
 		TArray<FName> Ids;
 		for (const FNightSchoolJournalEntry& Entry : Entries)
 		{
-			if (Entry.Chapter == 0)
+			if (Entry.Chapter == 0 && Entry.Next())
 			{
 				Ids.Add(Entry.Id);
 			}
@@ -801,7 +1349,6 @@ private:
 			FOnClicked::CreateLambda([this] { SwitchTab(true); return FReply::Handled(); })));
 		EntryRows->ClearChildren();
 		StepRows->ClearChildren();
-		StepScroll->ScrollToStart();
 		const FNightSchoolJournalEntry* Tracked = TrackedEntry();
 		const TArray<FName> Ids = bSideTab ? SideEntries() : TArray<FName>();
 		SideList->SetVisibility(bSideTab ? EVisibility::Visible : EVisibility::Collapsed);
@@ -810,8 +1357,7 @@ private:
 		{
 			const FNightSchoolJournalEntry& Entry = *Find(Id);
 			const bool bSelected = Id == Selection;
-			const TCHAR* RowState = Entry.bComplete ? TEXT("已完成")
-				: Tracked == &Entry ? TEXT("追踪中") : Entry.Next() ? TEXT("进行中") : TEXT("待发现");
+			const TCHAR* RowState = Tracked == &Entry ? TEXT("追踪中") : TEXT("进行中");
 			const FLinearColor Back = bSelected ? Selected : Surface;
 			const FLinearColor Accent = bSelected || Tracked == &Entry ? Ochre : Frame;
 			TSharedRef<SButton> Row = SNew(SButton)
@@ -833,71 +1379,47 @@ private:
 		}
 
 		const FNightSchoolJournalEntry* Pick = Find(Selection);
-		const FNightSchoolJournalStep* Active = Pick ? Pick->Next() : nullptr;
+		const bool bShowTimed = TimedObjective.IsSet() && Pick
+			&& (Pick == Tracked || Pick == MainEntry());
+		const FNightSchoolJournalStep* Active = bShowTimed ? &TimedObjective.GetValue() : Pick ? Pick->Next() : nullptr;
 		TrackButton->SetContent(SNullWidget::NullWidget);
-		if (const ANightSchoolCharacter* Player = Character.Get())
-		{
-			const FVector Feet = PlayerFeet(*Player);
-			Update(MapTitle, FString(NightSchool::FloorName(NightSchool::FloorAt(Feet))) + TEXT(" · 已探索区域"));
-			FloorSketch->SetContents(KnownRooms, Feet, TravelTarget(*Player, Active));
-		}
 		if (!Pick)
 		{
 			Update(EntryState, TEXT("校园支线"));
-			Update(EntryTitle, TEXT("还没有发现支线"));
-			Update(EntrySummary, TEXT("继续调查宿舍和校园，发现的支线会记在这里。"));
+			Update(EntryTitle, TEXT("暂无可做的支线"));
+			Update(EntrySummary, FString());
 			return;
 		}
 		Update(EntryState, Pick->Chapter > 0 ? ChapterNumber(Pick->Chapter) : TEXT("校园支线"));
 		Update(EntryTitle, Pick->Title);
-		Update(EntrySummary, Pick->bLocked ? FString(TEXT("完成上一章后解锁。")) : Pick->Summary);
-		if (TimedObjective.IsSet() && Pick == Tracked && !Pick->bLocked)
+		Update(EntrySummary, Pick->Summary);
+		if (Active)
 		{
-			const FNightSchoolJournalStep& Puzzle = TimedObjective.GetValue();
-			StepRows->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 9.f)
-			[
-				Plate(Surface, FMargin(10.f, 7.f),
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[Text(16.f, Rust, FString(TEXT("进行中的解谜  ·  ")) + Puzzle.Title)]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[Text(14.f, Muted, Puzzle.Hint, true)])
-			];
-		}
-		for (const FNightSchoolJournalStep& Step : Pick->Steps)
-		{
-			const bool bDone = Step.bDone || Pick->bComplete;
-			const bool bNext = Active == &Step;
-			if (bSideTab && !bNext && !bDone)
-			{
-				continue;
-			}
-			const TCHAR* StepState = bNext ? TEXT("当前  ") : bDone ? TEXT("已完成  ") : TEXT("待完成  ");
 			StepRows->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)
 			[
-				Plate(bNext ? Selected : Surface, FMargin(10.f, 7.f),
+				Plate(Selected, FMargin(12.f, 9.f),
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight()
 					[
-						Text(bNext ? 20.f : 15.f, bNext ? Ink : Muted,
-							FString(StepState) + Step.Title)
+						Text(16.f, bShowTimed ? Rust : Ink, Active->Title, true)
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)
 					[
-						SNew(STextBlock).Font(NightSchoolArt::FontInfo(15.f)).ColorAndOpacity(Ochre)
-						.Text(FText::FromString(Step.Place + TEXT("  ·  ") + Step.Hint))
+						SNew(STextBlock).Font(NightSchoolArt::FontInfo(13.f)).ColorAndOpacity(Muted)
+						.Text(FText::FromString(Active->Place + TEXT("  ·  ") + Active->Hint))
 						.AutoWrapText(true).WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
-						.Visibility(Show(bNext))
 					])
 			];
 		}
-		if (Active)
+		if (Pick->Next())
 		{
 			TrackButton->SetContent(Choice(Tracked == Pick ? TEXT("取消追踪") : TEXT("追踪任务"),
 				Tracked == Pick ? Muted : Surface, Tracked == Pick ? Selected : Ochre,
 				FOnClicked::CreateLambda([this] { ToggleTracking(); return FReply::Handled(); })));
 		}
-		else if (!Pick->bLocked && !Pick->bComplete)
+		else if (!Active)
 		{
-			StepRows->AddSlot().AutoHeight()[Text(15.f, Muted, TEXT("继续主线后，会出现更多可调查的地点。"))];
+			StepRows->AddSlot().AutoHeight()[Text(14.f, Muted, TEXT("暂无待办任务。"))];
 		}
 	}
 
@@ -933,23 +1455,38 @@ private:
 		}
 		const FNightSchoolJournalEntry* Tracked = TrackedEntry();
 		const FNightSchoolJournalStep* TrackedStep = Tracked ? Tracked->Next() : nullptr;
-		const FNightSchoolJournalStep* Step = TimedObjective.IsSet() ? &TimedObjective.GetValue() : TrackedStep;
-		Waypoint->UpdateTarget(Player, TrackedStep);
+		const FNightSchoolJournalEntry* RulesEntry = Find(Story.GetActiveRulesJournal());
+		const FNightSchoolJournalEntry* Display = RulesEntry ? RulesEntry : TrackedStep ? Tracked : MainEntry();
+		const FNightSchoolJournalStep* Step = TimedObjective.IsSet() ? &TimedObjective.GetValue() : Display ? Display->Next() : nullptr;
+		const FNightSchoolJournalStep* RouteStep = TimedObjective.IsSet() ? &TimedObjective.GetValue()
+			: RulesEntry ? RulesEntry->Next() : TrackedStep;
+		Waypoint->UpdateTarget(Player, RouteStep);
+		const FVector Feet = PlayerFeet(Player);
+		Update(MapTitle, NightSchool::FloorName(NightSchool::FloorAt(Feet)));
+		FloorSketch->SetContents(KnownRooms, Feet, TravelTarget(Player, RouteStep));
 		ObjectivePane->SetVisibility(Show(Step != nullptr));
 		if (Step)
 		{
 			Update(ObjectiveContext, TimedObjective.IsSet() ? FString(TEXT("限时解谜"))
-				: Tracked->Chapter ? ChapterNumber(Tracked->Chapter) + TEXT("  /  ") + Tracked->Title
-				: FString(TEXT("支线  /  ")) + Tracked->Title);
+				: Display->Chapter ? ChapterNumber(Display->Chapter) + TEXT("  /  ") + Display->Title
+				: FString(TEXT("支线  /  ")) + Display->Title);
 			Update(Objective, Step->Title);
 			Update(Bearing, RouteLabel(Player, *Step));
 		}
 
-		TimerLayer->SetVisibility(Show(Seconds >= 0));
+		const int32 RulesSeconds = Story.GetRulesHoldSeconds();
+		TimerLayer->SetVisibility(Show(Seconds >= 0 || RulesSeconds >= 0));
 		if (Seconds >= 0)
 		{
 			Update(Timer, FString::Printf(TEXT("解谜限时   %02d:%02d"), Seconds / 60, Seconds % 60));
 		}
+		else if (RulesSeconds >= 0)
+		{
+			Update(Timer, FString::Printf(TEXT("保持姿势   %d 秒"), RulesSeconds));
+		}
+		const ENightArchiveHint Hint = Story.GetArchiveHint();
+		ArchiveHintOffer->SetVisibility(Hint == ENightArchiveHint::Offered ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
+		ArchiveHintCard->SetVisibility(Show(Hint == ENightArchiveHint::Revealed));
 
 		const FString& Status = Story.GetStatusLine();
 		const FString DisplayToast = !Status.IsEmpty() ? Status : (Now < ToastThrough ? ProgressToast : FString());
@@ -962,9 +1499,14 @@ private:
 		const bool bPad = Player.UsesGamepadHints();
 		if (!Prompt.IsEmpty())
 		{
-			Update(Interaction, (bPad ? FString(TEXT("A    ")) : FString(TEXT("G    "))) + Prompt.ToString());
+			Update(Interaction, (bPad ? FString(TEXT("X    ")) : FString(TEXT("G    "))) + Prompt.ToString());
 		}
-		Update(JournalHint, bPad ? TEXT("View   任务日志") : TEXT("J   任务日志"));
+		Update(JournalHint, bPad ? TEXT("View  任务日志") : TEXT("J  任务日志"));
+		Update(BagHint, bPad ? TEXT("RS  背包") : TEXT("I  背包"));
+		Update(SaveHint, bPad ? TEXT("Menu  存档") : TEXT("L  存档"));
+		Update(FlashlightHint, bPad ? TEXT("Y  手电") : TEXT("手电"));
+		Update(AcceptHint, bPad ? TEXT("十字键上  看提示") : TEXT("H  看提示"));
+		Update(DeclineHint, bPad ? TEXT("十字键下  先不用") : TEXT("N  先不用"));
 		const float Lean = Player.GetLean();
 		Update(Crosshair, Lean < -.35f ? TEXT("‹") : Lean > .35f ? TEXT("›") : TEXT("·"));
 		Crosshair->SetColorAndOpacity(Prompt.IsEmpty() ? Muted.CopyWithNewOpacity(.5f) : Ochre);
@@ -1000,6 +1542,9 @@ private:
 
 	TWeakObjectPtr<ANightSchoolCharacter> Character;
 	TWeakObjectPtr<ANightSchoolDirector> Director;
+	TMap<ENightIllustration, TUniquePtr<FIllustrationBrush>> Illustrations;
+	ENightIllustration ReaderArt = ENightIllustration::None;
+	ENightIllustration EndingArt = ENightIllustration::None;
 	TArray<FNightSchoolJournalEntry> Entries;
 	TArray<FNightSchoolJournalRoom> KnownRooms;
 	TOptional<FNightSchoolJournalStep> TimedObjective;
@@ -1014,18 +1559,29 @@ private:
 	bool bSideTab = false;
 	bool bTracking = true;
 	bool bJournalWasOpen = false;
+	bool bBagWasOpen = false;
+	FString PadBagKeys;
+	FString KeyboardBagKeys;
 
-	TSharedPtr<SOverlay> PlayHud, NoteLayer, JournalLayer, EndingLayer;
-	TSharedPtr<SBorder> ObjectivePane, ToastLayer, TimerLayer, InteractionPane, PreviewLayer;
+	TSharedPtr<SOverlay> PlayHud, NoteLayer, JournalLayer, BagLayer, SaveLayer, EndingLayer;
+	TSharedPtr<SBox> NoteFrame, NotePicture, EndingPicture, SaveCover, PadControls, BagPortrait;
+	TSharedPtr<SVerticalBox> SaveRows;
+	TSharedPtr<SScrollBox> SaveScroll;
+	int32 SaveSelection = INDEX_NONE;
+	bool bSaveMenuWasOpen = false;
+	TSharedPtr<SBorder> ObjectivePane, ToastLayer, TimerLayer, InteractionPane;
+	TSharedPtr<SBorder> ArchiveHintOffer;
+	TSharedPtr<SBox> ArchiveHintCard;
 	TSharedPtr<SBox> TrackButton, MainTab, SideTab, SideList;
-	TSharedPtr<SVerticalBox> EntryRows, StepRows;
-	TSharedPtr<SScrollBox> EntryScroll, StepScroll, NoteScroll;
+	TSharedPtr<SVerticalBox> EntryRows, StepRows, BagRows;
+	TSharedPtr<SScrollBox> EntryScroll, NoteScroll, BagScroll, EndingScroll;
 	TSharedPtr<SProgressBar> MindBar, PowerBar;
 	TSharedPtr<SNightSchoolFloorSketch> FloorSketch;
 	TSharedPtr<SNightSchoolWaypoint> Waypoint;
-	TSharedPtr<STextBlock> ObjectiveContext, Objective, Bearing, Toast, Timer, Crosshair, Interaction, JournalHint, Preview;
-	TSharedPtr<STextBlock> ListTitle, EntryState, EntryTitle, EntrySummary, JournalKeys, Inventory, MapTitle;
+	TSharedPtr<STextBlock> ObjectiveContext, Objective, Bearing, Toast, Timer, Crosshair, Interaction, JournalHint, BagHint;
+	TSharedPtr<STextBlock> ListTitle, EntryState, EntryTitle, EntrySummary, JournalKeys, BagKeys, BagCharge, MapTitle;
 	TSharedPtr<STextBlock> NoteTitle, NoteBody, EndingTitle, EndingBody;
+	TSharedPtr<STextBlock> NoteKeys, EndingKeys, SaveKeys, SaveHint, FlashlightHint, AcceptHint, DeclineHint;
 };
 
 TSharedRef<SWidget> MakeNightSchoolHud(ANightSchoolCharacter* Character)

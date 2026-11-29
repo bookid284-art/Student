@@ -22,7 +22,7 @@ public class Student : ModuleRules
 			"SlateCore"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.Add("Niagara");
 
 		PublicIncludePaths.AddRange(new string[] {
 			"Student",
