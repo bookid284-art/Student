@@ -18,11 +18,15 @@ Under that pressure, Xu begins to perceive a distorted second version of the sch
 - Room puzzles and timed ring sequences
 - Pursuit by faceless classmates without a combat system
 - Crouching, leaning, sprinting, light, and distraction mechanics
+- Keyboard, mouse, and standard gamepad support
+- Gamepad-aware HUD hints and journal navigation
 - Two endings shaped by story choices and completed objectives
 - Runtime-built rooms, props, text, and a protagonist stand-in
 - A Blender utility for generating a protagonist static mesh
 
 ## Controls
+
+### Keyboard and Mouse
 
 | Key | Action |
 | --- | --- |
@@ -34,8 +38,28 @@ Under that pressure, Xu begins to perceive a distorted second version of the sch
 | `E` | Lean right |
 | `G` | Interact, place evidence, or stamp a seal |
 | `F` | Use the small light |
-| `Tab` | Close a note or skip an introduction camera sequence |
+| `Tab` / `Esc` | Close a note or the journal |
+| `J` | Open or close the journal |
 | `R` | Replay the ending corridor |
+
+### Gamepad
+
+| Gamepad Control | Action |
+| --- | --- |
+| Left stick | Move |
+| Right stick | Look around |
+| Press the left stick | Sprint |
+| Right shoulder button | Crouch |
+| D-pad left | Lean left |
+| D-pad right | Lean right |
+| Bottom face button (A / Cross) | Interact, place evidence, stamp a seal, or confirm a journal action |
+| Left face button (X / Square) | Use the small light |
+| Right face button (B / Circle) | Close a note or the journal |
+| View / left special button | Open or close the journal |
+| D-pad | Navigate journal tabs and selections |
+| `R` | Replay the ending corridor |
+
+The game uses Unreal Engine Enhanced Input mappings for gamepad movement, camera control, interactions, journal navigation, and close-note actions. The left and right stick axes use a 0.25 dead zone. Gameplay UI can switch between keyboard and gamepad hints based on the current input device.
 
 The light makes faceless classmates retreat, crouching can break their line of sight, and soda can distract them for roughly 18 seconds. These actions are defenses or distractions, not attacks.
 
@@ -125,6 +149,8 @@ Student/
 - Chinese text uses the bundled **Droid Sans Fallback** font from `Content/NightSchool/Fonts/`.
 - The uniformed figure in the lit room can be generated with `Tools/Protagonist/generate.py`.
 - Until the generated FBX is imported, the figure is represented by engine boxes in matching colors.
+- Enhanced Input mappings support keyboard, mouse, standard gamepads, and mobile touch controls where enabled.
+- Gamepad-specific keys are handled in the character and Slate UI code, including journal, note, and D-pad navigation.
 
 ## Generate the Protagonist Static Mesh
 
@@ -144,7 +170,7 @@ Import it into Unreal Engine as a **Static Mesh**, and disable skeletal mesh and
 2. Modify C++ under `Source/Student/`.
 3. Build the project in Unreal Engine or in the IDE.
 4. Run the game in the editor.
-5. Verify movement, interactions, chapter state, puzzles, and both endings.
+5. Verify movement, interactions, chapter state, puzzles, gamepad input, and both endings.
 
 Avoid committing editor caches, local build products, or generated project files unless they are intentionally required by the repository.
 
@@ -164,6 +190,7 @@ Before submitting a change:
 - Build cleanly in Unreal Engine 5.7.
 - Test movement and all interactions.
 - Verify chapter progression and both endings.
+- Test keyboard/mouse and supported gamepad input.
 - Document new assets, plugins, generated files, or setup requirements.
 
 ## Repository
