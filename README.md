@@ -1,148 +1,186 @@
 # The Inner Room
 
-**The Inner Room** is a narrative psychological horror game built with **Unreal Engine 5.7**. It follows Xu Zhixia, a final-year boarding high school science student trapped under the pressure of academic performance, family expectations, and constant surveillance.
+**The Inner Room** is a narrative psychological horror game built with **Unreal Engine 5.7**. The player is Xu Zhixia, a final-year boarding high school science student under relentless academic pressure. School, family expectations, isolation, and surveillance gradually distort his experience of a familiar campus.
 
-As Xu moves through familiar corridors and classrooms, he begins to encounter a second, distorted version of the school. The game combines close third-person exploration, environmental storytelling, puzzle sequences, and chapter-based progression. It has no combat system; fear comes from observation, limited visibility, and the player’s choices.
+The game combines close right-shoulder exploration, environmental storytelling, collectible evidence, room-based puzzles, and chapter progression. There is no combat: tension comes from limited visibility, pursuit, observation, and the choices made to confront or evade the unseen.
 
-## Story
+## Overview
 
-Xu Zhixia is pressured to maintain perfect grades. His mother, Xu Guifang, calls every night to check his scores, while the school and his own fears leave him increasingly isolated.
+Xu Zhixia is trapped between his mother's demands, his teacher's expectations, and the judgment of his classmates. His mother, Xu Guifang, calls every night to check his scores and watches him through a dormitory camera.
 
-Under that pressure, Xu hallucinates a parallel school in which hidden malice takes physical form. He must collect evidence, mark chapter seals, solve room-based puzzles, and confront the things he has avoided. The final journey leads to one of two endings: leave, or remain hidden.
+Under that pressure, Xu begins to perceive a distorted second version of the school, where malice takes physical form. Earplugs, a lens cloth, soda, and a small light provide limited ways to move, distract, and observe. Mr. Zhou, a retired infirmary worker, explains the two possible paths: leave through an opened door or remain hidden in the closet.
 
 ## Features
 
-- Close right-shoulder, third-person camera
-- Six-chapter narrative progression
-- Seals, notices, records, and collectable evidence
-- Room-based puzzles and optional clues
-- Faceless classroom threats without a combat system
-- Sprinting, crouching, wall leaning, and limited light mechanics
-- Two meaningful endings
-- Runtime-generated geometry and environmental details
-- A Blender tool for generating the protagonist’s static mesh
+- A close, narrow right-shoulder third-person camera
+- Six story chapters with seal-based progression
+- Environmental exploration and collectible records
+- Room puzzles, timed ring sequences, and optional clues
+- Pursuit by faceless classmates without a combat system
+- Crouching, leaning, sprinting, light, and distraction mechanics
+- Two endings with requirements tied to story progress
+- Runtime-built rooms, props, text, and the protagonist stand-in
+- A Blender utility for generating a static protagonist mesh
 
 ## Controls
 
 | Key | Action |
 | --- | --- |
 | `WASD` | Move |
-| `Mouse` | Look |
+| Mouse | Look around |
 | `Shift` | Sprint |
 | `Ctrl` | Crouch |
 | `Q` | Lean left |
 | `E` | Lean right |
-| `G` | Interact / place or inspect evidence |
+| `G` | Interact, place evidence, or stamp a seal |
 | `F` | Use the small light |
-| `Tab` | Close a note or skip an introduction shot |
+| `Tab` | Close a note or skip an introduction camera sequence |
 | `R` | Replay the ending corridor |
 
-Crouching can break visual pursuit, and light can make the faceless classmates step back. A bottle of soda can distract them for roughly 18 seconds. The light and throwing mechanics never inflict damage or end the game.
+The light makes the faceless classmates retreat, crouching can break their sight, and soda can distract them for roughly 18 seconds. These actions are never attacks.
 
-## Chapters
+## Story Structure
 
-1. **Missed Calls** — Search the phone, call transcripts, duty records, and lens cloth to open the hall.
-2. **The Empty Seat** — Investigate Jiang Wan’s notes and class records, then return the seal to the duty room.
-3. **Treating** — Use the coin to enter the shop and collect receipts and records for the office.
-4. **The Unforgiven Score** — Examine grading notes, Liang’s letter, and meeting records.
-5. **The Board** — Search notices and return the seal to the covered camera.
-6. **Two Doors** — Review the old records and Zhou’s final conversation, then choose to leave or shut the closet from within.
+### 1. Missed Calls
 
-The chapter structure is driven by game code, seals, interactions, and room state rather than separate downloaded levels.
+Collect the phone, three call transcripts, duty records, and lens cloth. Stamp the first seal on the antechamber board before the hall opens.
+
+### 2. The Empty Seat
+
+Review Jiang Wan's four notes and three class pages. Sit at the empty desk and stamp the seal in the duty room.
+
+### 3. Treating
+
+Use the coin to open the shop. Collect its receipts and ledgers, then stamp the seal in the call room before the office accepts the paper.
+
+### 4. The Unforgiven Score
+
+Find three margin notes, Liang's letter, and three meeting pages. Return the seal to the empty seat before the long board opens.
+
+### 5. The Board
+
+Read four notices and then four more. Return the seal to the covered camera before the infirmary opens.
+
+### 6. Two Doors
+
+Review three old charts and complete Zhou's two-part conversation. Look at yourself in the light, then choose to throw the switch or close the closet from inside.
+
+Jiang Wan's story is not a romance. The coin only opens the shop, and Lin Xiaoman's graduation means that returning her belongings does not change the outcome. Three optional essays can add one line to the leaving ending, but neither ending requires collecting them.
 
 ## Endings
 
-| Ending | Requirement |
+| Ending | Requirements |
 | --- | --- |
-| Leave | Complete Zhou’s final conversation, sit at the empty desk, submit the paper, remove the earplugs, look at yourself in the light, and throw the switch by hand |
-| Shut In | Complete Zhou’s final conversation and close the closet from inside |
+| **Leave** | Complete Zhou's second conversation, sit at the empty desk, submit the paper, remove the earplugs, look at yourself in the light, and throw the switch by hand |
+| **Shut In** | Complete Zhou's second conversation, then close the closet from inside |
 
-Both endings can be reached without collecting every optional essay. Pressure, exhaustion, and clues affect the narrative presentation but do not create additional endings.
+The five chapter seals, eight notices, three old charts, and three optional returned objects are not separate ending choices. They form the conditions and context that lead to the two final decisions.
 
 ## Getting Started
 
 ### Requirements
 
 - Unreal Engine **5.7**
-- A launcher or editor installation matching `EngineAssociation` in `Student.uproject`
-- Visual Studio or a compatible C++ build toolchain for recompiling source changes
+- Visual Studio or another compatible C++ build toolchain for recompiling source changes
+- Blender **4.x** only if generating the optional protagonist mesh
 
-### Run the project
+### Run
 
 1. Clone or download this repository.
 2. Open `Student.uproject` in Unreal Engine 5.7.
 3. Allow Unreal Engine to generate project files if prompted.
 4. Open the project and press **Play**.
 
-The template map and game instance already contain the required setup. The project does not need extra map reassignment or asset downloads.
-
 ```bash
 git clone https://github.com/bookid284-art/Student.git
 cd Student
 ```
 
+The rooms are assembled in code above the template level. No additional map reassignment or asset download is required.
+
+### Controls During Play
+
+- `WASD`: Move
+- Mouse: Look
+- `Shift`: Sprint
+- `Ctrl`: Crouch
+- `Q` / `E`: Lean left / right
+- `G`: Interact
+- `F`: Activate the small light
+- `Tab`: Close text or skip the first room introduction
+- `R`: Replay the corridor from an ending screen
+
 ## Project Structure
 
 ```text
-.
-├── Config/                  Engine and input configuration
-├── Content/                 Unreal assets, generated content, and fonts
-├── Source/Student/          C++ gameplay modules and NightSchool implementation
-├── Tools/                   Blender and asset-generation tools
-│   ├── Campus/              Campus mesh-generation utility
-│   └── Protagonist/         Xu Zhixia static-mesh generator
-├── Student.uproject         Unreal Engine project definition
-├── README.md                English project overview
-└── README_EN.md             Alternate detailed English documentation
+Student/
+├── Config/                         Unreal Engine configuration
+├── Content/                        Assets, text, fonts, and generated content
+├── Source/                         C++ target and gameplay source
+│   └── Student/
+│       └── NightSchool/            Main story and interaction implementation
+├── Tools/
+│   ├── Campus/                     Campus mesh-generation utility
+│   └── Protagonist/                Xu Zhixia static-mesh generator
+├── Student.uproject                Unreal Engine 5.7 project
+├── README.md                       English project documentation
+└── README_EN.md                    Alternate English README
 ```
 
 ## Technical Notes
 
-- Gameplay code is located in `Source/Student/NightSchool/`.
-- The project uses a right-shoulder camera and a custom interaction trace from `UStudentInteractionComponent`.
-- Rooms and environmental props are primarily assembled from Unreal Engine primitive shapes.
-- The cracked mirror and score sheet are drawn at runtime.
-- The faceless classmates use the mannequin asset bundled with the project.
-- Chinese text uses the bundled **Droid Sans Fallback** font under `Content/NightSchool/Fonts/`.
-- The final light-scene figure can be generated as a static mesh with `Tools/Protagonist/generate.py`.
+- Gameplay code is located under `Source/Student/NightSchool/`.
+- `UStudentInteractionComponent` performs interaction traces from the camera.
+- The player camera is attached near the right shoulder instead of inside the character's head.
+- Rooms use engine primitive shapes such as cubes, spheres, and cylinders.
+- The cracked mirror and score sheets are drawn at runtime.
+- Faceless classmates use the mannequin already included in the project.
+- Chinese text uses the bundled **Droid Sans Fallback** font from `Content/NightSchool/Fonts/`.
+- The uniformed light-room figure can be generated by `Tools/Protagonist/generate.py`.
+- Until the generated FBX is imported, the figure's position is represented by engine boxes in matching colors.
 
-### Generate the protagonist mesh
+### Generate the Protagonist Static Mesh
 
-The generator requires Blender 4.x. From the repository root:
+The generator requires Blender 4.x. Run it from the repository root:
 
 ```bash
 blender --background --python Tools/Protagonist/generate.py
 ```
 
-The script exports `SM_XuZhixia.fbx` to `Content/NightSchool/Characters/`. Import it as a **Static Mesh**, without skeletal mesh or animation import. See `Tools/Protagonist/README.md` for import and material details.
+The script exports `SM_XuZhixia.fbx` to `Content/NightSchool/Characters/`. Import it into the Unreal project as a **Static Mesh**, with skeletal mesh and animation import disabled.
 
-## Building and Source Changes
+See `Tools/Protagonist/README.md` for detailed material names, export settings, and Unreal Editor import steps.
 
-To change gameplay code:
+## Building Source Changes
 
 1. Open `Student.uproject` or generate a Visual Studio solution.
-2. Modify C++ files under `Source/Student/`.
-3. Build the project in Unreal Engine or your IDE.
-4. Run the project in the editor and verify chapter state and interactions.
+2. Modify C++ under `Source/Student/`.
+3. Build the project in Unreal Engine or the IDE.
+4. Run the game in the editor.
+5. Verify movement, interactions, chapter state, puzzles, and both endings.
 
-Generated assets and local Unreal Engine folders should not be committed unless they are intentionally part of the project.
+Avoid committing editor caches, local build products, or generated project files unless they are intentionally required by the repository.
 
 ## Assets and Licensing
 
-- The project is built with Unreal Engine and may use engine-provided assets.
-- `Droid Sans Fallback` is bundled in the project and distributed under the Apache 2.0 license.
-- No dedicated license file is currently included in the repository. Check the Unreal Engine and third-party asset terms before redistributing derived builds or commercial products.
+- The project uses Unreal Engine 5.7 and engine-provided development assets.
+- Droid Sans Fallback is bundled under `Content/NightSchool/Fonts/` and is distributed under Apache 2.0.
+- This repository does not currently include a dedicated project license file.
+- Check Unreal Engine and third-party asset terms before redistributing the project or derived commercial builds.
 
 ## Contributing
 
-Contributions should preserve the existing horror pacing, close-camera behavior, and non-combat design. Before submitting a change:
+Contributions should preserve the close-camera presentation, narrative pacing, puzzle logic, and non-combat design.
+
+Before submitting a change:
 
 - Build cleanly in Unreal Engine 5.7.
-- Test movement, interaction, chapter progression, and both endings.
-- Document any new assets, plugins, generated files, or setup requirements.
+- Test movement and all interactions.
+- Verify chapter progression and both endings.
+- Document new assets, plugins, generated files, or setup requirements.
 
 ## Links
 
-- [Project repository](https://github.com/bookid284-art/Student)
+- [GitHub repository](https://github.com/bookid284-art/Student)
 - [Protagonist mesh generator](Tools/Protagonist/README.md)
 - [Alternate English README](README_EN.md)
